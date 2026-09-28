@@ -23,7 +23,6 @@ from app.schemas.common import DataSource, Issue, PlanStatus
 from app.schemas.plan import DataFreshness, Plan
 from app.services.plan_diff import compare_plans
 
-
 router = APIRouter(prefix="/api/v1", tags=["chat"])
 
 
@@ -32,6 +31,7 @@ _CURRENT_PLAN_KEYWORDS = (
     "增加",
     "新增",
     "再加",
+    "加个",
     "加一个",
     "加入",
     "补充",
@@ -39,6 +39,8 @@ _CURRENT_PLAN_KEYWORDS = (
     "还有",
     "别忘了",
     "取消",
+    "改日",
+    "改天",
     "删除",
     "去掉",
     "移除",
@@ -54,8 +56,69 @@ _CURRENT_PLAN_KEYWORDS = (
 )
 
 
+# A follow-up asks to change the day that already exists. Recognising these
+# by verb rather than by a fixed list of phrases matters: “把自习换到下午，
+# 其他照旧” and “跑步换到明天” carry none of the original keywords, so the
+# existing plan was never loaded and everything else in the day disappeared.
+_PLAN_EDIT_PATTERN = re.compile(
+    r"(?:换|挪|移|调|改)(?:到|去|成|为|至|一下|下)"
+    r"|(?:提前|推迟|延后|延长|缩短|取消|删掉|去掉|加上|加个)"
+    r"|(?:放|排|挪)(?:到|去|在|后面|前面|最后|最前)"
+    r"|别动|先不动|不用动"
+    r"|其他照旧|其余照旧|其他不变|其余不变|保持原样|照原样|别的不动"
+)
+# Demonstratives only mean something when there is a plan to point at.
+_PLAN_REFERENCE_PATTERN = re.compile(r"这个|那个|这项|那项|这件|那件|这条|那条")
+
+
+def _requests_a_fresh_plan(query: str) -> bool:
+    """The user explicitly wants to start over rather than edit today's plan."""
+    return bool(
+        re.search(
+            r"重新(?:建立|制定|做一份|来一份|安排一天|规划一天)"
+            r"|新建(?:一个)?计划|另建|从头(?:再)?来|清空重来"
+            r"|不用管(?:之前|前面)|忽略(?:之前|前面)",
+            query,
+        )
+    )
+
+
+def _recent_turns(
+    *,
+    container,
+    user_id: str,
+    thread_id: str,
+    limit: int = 8,
+) -> list[dict[str, str]]:
+    """The last few turns of this thread, oldest first.
+
+    A follow-up like “把这个放到上午” cannot be read without them: the plan
+    says what exists, only the conversation says which one “这个” is.
+    """
+
+    try:
+        detail = container.conversations.get_detail(
+            user_id=user_id,
+            thread_id=thread_id,
+        )
+    except Exception:
+        return []
+    if detail is None:
+        return []
+    return [
+        {"role": message.role, "content": message.content}
+        for message in detail.messages[-limit:]
+    ]
+
+
 def _requires_current_plan(query: str) -> bool:
+    if _requests_a_fresh_plan(query):
+        return False
     if any(keyword in query for keyword in _CURRENT_PLAN_KEYWORDS):
+        return True
+    if _PLAN_EDIT_PATTERN.search(query) or _PLAN_REFERENCE_PATTERN.search(
+        query
+    ):
         return True
     weather_words = ("天气", "下雨", "降雨", "有雨")
     weather_adjustment_words = (
@@ -216,6 +279,11 @@ def _execution_steps(
             status = "fallback"
         if key == "validate" and summary.get("error_count", 0):
             status = "failed"
+        if (
+            key == "plan"
+            and summary.get("scheduled", 0) < summary.get("requested", 0)
+        ):
+            status = "failed"
         if key == "understand":
             detail = f"识别 {summary.get('task_count', 0)} 项任务"
         elif key == "enrich":
@@ -251,6 +319,7 @@ def _constraint_checks(
     issues: list[Issue],
     *,
     weather_enforced: bool,
+    travel_applicable: bool = True,
 ) -> list[ConstraintCheck]:
     definitions = [
         (
@@ -300,6 +369,15 @@ def _constraint_checks(
             definition
             for definition in definitions
             if definition[0] != "weather"
+        ]
+    if not travel_applicable and not any(
+        issue.code in {"MISSING_TRAVEL_ESTIMATE", "INSUFFICIENT_TRAVEL_TIME"}
+        for issue in issues
+    ):
+        definitions = [
+            definition
+            for definition in definitions
+            if definition[0] != "travel"
         ]
     return [
         ConstraintCheck(
@@ -732,21 +810,12 @@ async def execute_chat(
     trace_id = f"trace_{uuid4().hex}"
 
     needs_current_plan = _requires_current_plan(payload.query)
-    effective_old_plan_id = payload.old_plan_id
-    previous_plan = (
-        container.plans.get(effective_old_plan_id)
-        if effective_old_plan_id
-        else None
-    )
-    if (
-        previous_plan is None
-        and effective_old_plan_id is None
-        and needs_current_plan
-    ):
-        latest_plan = container.plans.latest_for_thread(thread_id)
-        if latest_plan:
-            previous_plan = latest_plan
-            effective_old_plan_id = latest_plan.id
+    effective_old_plan_id = payload.old_plan_id if needs_current_plan else None
+    previous_plan = None
+    if effective_old_plan_id:
+        candidate = container.plans.get(effective_old_plan_id)
+        if candidate is not None and candidate.user_id == payload.user_id:
+            previous_plan = candidate
     client_previous_plan = (
         payload.client_context.previous_plan
         if payload.client_context
@@ -757,26 +826,38 @@ async def execute_chat(
         and needs_current_plan
         and client_previous_plan is not None
         and client_previous_plan.user_id == payload.user_id
-        and client_previous_plan.thread_id == thread_id
         and (
             effective_old_plan_id is None
             or client_previous_plan.id == effective_old_plan_id
         )
     ):
-        previous_plan = client_previous_plan
-        effective_old_plan_id = client_previous_plan.id
+        persisted_client_plan = container.plans.get(client_previous_plan.id)
+        previous_plan = (
+            persisted_client_plan
+            if persisted_client_plan is not None
+            and persisted_client_plan.user_id == payload.user_id
+            else client_previous_plan
+        )
+        effective_old_plan_id = previous_plan.id
+    if previous_plan is None and needs_current_plan:
+        latest_plan = container.plans.latest_for_thread(thread_id)
+        if latest_plan and latest_plan.user_id == payload.user_id:
+            previous_plan = latest_plan
+            effective_old_plan_id = latest_plan.id
 
     container.plans.ensure_user_and_thread(
         user_id=payload.user_id,
         thread_id=thread_id,
         now=now,
     )
-    container.plans.add_message(
-        thread_id=thread_id,
-        role="user",
-        content=payload.query,
-        created_at=now,
-    )
+    user_message_id = None
+    if not payload.preview_only:
+        user_message_id = container.plans.add_message(
+            thread_id=thread_id,
+            role="user",
+            content=payload.query,
+            created_at=now,
+        )
     reset_llm_usage = getattr(container.llm, "reset_usage", None)
     if callable(reset_llm_usage):
         reset_llm_usage()
@@ -828,6 +909,11 @@ async def execute_chat(
         ),
         "tasks": [],
         "preferences": {},
+        "conversation_history": _recent_turns(
+            container=container,
+            user_id=payload.user_id,
+            thread_id=thread_id,
+        ),
         "client_memories": [
             item.model_dump(mode="json")
             for item in (
@@ -886,7 +972,13 @@ async def execute_chat(
         result = await graph.ainvoke(
             initial_state,
             config={
-                "configurable": {"thread_id": thread_id},
+                "configurable": {
+                    "thread_id": (
+                        f"preview_{request_id}"
+                        if payload.preview_only
+                        else thread_id
+                    )
+                },
                 "recursion_limit": 12,
             },
         )
@@ -918,10 +1010,18 @@ async def execute_chat(
                 + habit_note
                 + "需要的话可以点下面的建议；这次不用也可以忽略。"
             )
-        current_plan_saved = bool(
-            plan and plan.status == PlanStatus.VALID
-        )
-        if current_plan_saved and plan:
+        # The latest candidate is the working state of this conversation,
+        # including a partial day.  Saving only VALID plans made every
+        # unscheduled task disappear from the next turn: “move this study”
+        # then loaded no plan at all and rebuilt the day from that one phrase.
+        # Publication remains stricter below; an infeasible draft never
+        # becomes an agenda entry.
+        working_plan_saved = bool(not payload.preview_only and plan)
+        # A partial plan is still the current working state of the
+        # conversation.  It is saved so the next turn can complete or edit it;
+        # only publication to the agenda remains restricted to VALID plans.
+        current_plan_saved = working_plan_saved
+        if working_plan_saved and plan:
             persisted_parent_id = (
                 effective_old_plan_id
                 if effective_old_plan_id
@@ -931,14 +1031,20 @@ async def execute_chat(
             container.plans.save(
                 plan,
                 parent_plan_id=persisted_parent_id,
-                agenda_published=payload.publish_to_agenda,
+                agenda_published=(
+                    payload.publish_to_agenda
+                    and plan.status == PlanStatus.VALID
+                ),
+                source_message_id=user_message_id,
             )
-        container.plans.add_message(
-            thread_id=thread_id,
-            role="assistant",
-            content=result["final_answer"],
-            created_at=datetime.now(timezone),
-        )
+        assistant_message_id = None
+        if not payload.preview_only:
+            assistant_message_id = container.plans.add_message(
+                thread_id=thread_id,
+                role="assistant",
+                content=result["final_answer"],
+                created_at=datetime.now(timezone),
+            )
         warnings = [
             Issue.model_validate(raw)
             for raw in result.get("response_warnings", [])
@@ -978,6 +1084,8 @@ async def execute_chat(
             request_id=request_id,
             trace_id=trace_id,
             thread_id=thread_id,
+            user_message_id=user_message_id,
+            assistant_message_id=assistant_message_id,
             status=result["status"],
             answer=result["final_answer"],
             plan=plan,
@@ -1000,6 +1108,12 @@ async def execute_chat(
             constraint_checks=_constraint_checks(
                 warnings,
                 weather_enforced=weather_enforced,
+                travel_applicable=bool(
+                    plan
+                    and any(
+                        item.item_type == "travel" for item in plan.items
+                    )
+                ),
             ),
             execution_steps=_execution_steps(traces, warnings),
             task_statuses=_task_statuses(

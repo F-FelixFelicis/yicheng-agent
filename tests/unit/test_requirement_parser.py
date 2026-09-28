@@ -23,6 +23,54 @@ def parse(query: str):
     )
 
 
+def test_occurrence_count_stays_with_its_own_task_across_list_punctuation():
+    result = parse("今天必须完成：自习2次、取快递、跑步，晚上和导师碰头2小时")
+
+    counts = {task.id: task.occurrence_count for task in result.tasks}
+
+    assert counts["study"] == 2
+    assert counts["parcel"] == 1
+    assert counts["run"] == 1
+    assert counts["meeting"] == 1
+
+
+def test_enumerated_tasks_are_not_chained_around_fixed_meeting():
+    result = parse(
+        "请根据杭助课表安排2026年8月24日。当天要自习两次，每次90分钟；"
+        "去菜鸟驿站取快递30分钟；吃晚饭45分钟；跑步30分钟；"
+        "19:30—20:30和导师碰头。自习和跑步都不指定地点，"
+        "其他时间尽量宽松，所有事项都要完成。"
+    )
+    movable = [task for task in result.tasks if task.flexibility == "movable"]
+
+    assert len(result.tasks) == 5
+    assert all(not task.depends_on for task in movable)
+    run = next(task for task in movable if task.id == "run")
+    assert run.latest_end.hour == 22
+
+
+def test_explicit_sequence_across_fixed_meeting_is_preserved():
+    result = parse(
+        "2026年8月24日先自习90分钟，然后19:30—20:30和导师碰头，"
+        "之后跑步30分钟。"
+    )
+    study = next(task for task in result.tasks if task.id == "study")
+    run = next(task for task in result.tasks if task.id == "run")
+    meeting = next(task for task in result.tasks if task.flexibility == "fixed")
+
+    assert study.latest_end == meeting.fixed_start
+    assert meeting.id in run.depends_on
+
+
+def test_explicit_same_day_completion_becomes_a_hard_day_deadline():
+    result = parse("今天必须完成：自习2次、取快递、跑步，晚上和导师碰头2小时")
+
+    assert result.tasks
+    assert all(task.deadline is not None for task in result.tasks)
+    assert all(task.deadline.date() == result.requested_date for task in result.tasks)
+    assert all("same_day_required" in task.tags for task in result.tasks)
+
+
 def test_learning_duration_uses_actual_keyword():
     result = parse("明天去图书馆学习一个小时。")
     assert result.tasks[0].duration_min == 60
@@ -81,7 +129,9 @@ def test_second_course_registration_and_fixed_activity_are_parsed():
     )
 
     registration = next(
-        task for task in result.tasks if task.id == "second_course_registration"
+        task
+        for task in result.tasks
+        if task.id == "second_course_registration"
     )
     activity = next(
         task
@@ -98,10 +148,24 @@ def test_second_course_registration_and_fixed_activity_are_parsed():
     assert "activity" in activity.tags
 
 
+def test_second_course_named_only_as_conflict_is_not_a_requested_task():
+    result = parse(
+        "请根据课表为2026年9月8日下午安排90分钟自习，"
+        "必须避开已有课程和二课。"
+    )
+
+    assert [task.id for task in result.tasks] == ["study"]
+
+
+def test_positive_second_course_request_is_still_kept():
+    result = parse("明天下午参加二课活动，避开已有课程。")
+
+    assert any(task.id == "second_course" for task in result.tasks)
+
+
 def test_task_scoped_deadline_does_not_leak_to_evening_run():
     result = parse(
-        "明天下课后去图书馆学习90分钟，"
-        "18点前到菜鸟驿站取快递，晚上去东操场跑步30分钟。"
+        "明天下课后去图书馆学习90分钟，18点前到菜鸟驿站取快递，晚上去东操场跑步30分钟。"
     )
     study = next(task for task in result.tasks if task.id == "study")
     parcel = next(task for task in result.tasks if task.id == "parcel")
@@ -112,7 +176,7 @@ def test_task_scoped_deadline_does_not_leak_to_evening_run():
     assert run.deadline is None
     assert run.earliest_start.isoformat() == "2026-07-24T18:00:00+08:00"
     assert run.latest_end.isoformat() == "2026-07-24T22:00:00+08:00"
-    assert result.preferences.buffer_min == 10
+    assert result.preferences.buffer_min == 15
 
 
 def test_empty_task_request_requires_clarification():
@@ -123,8 +187,7 @@ def test_empty_task_request_requires_clarification():
 
 def test_timetable_reference_does_not_turn_planning_request_into_query():
     result = parse(
-        "根据我的课表帮我安排明天下午去图书馆自习2小时"
-        "和跑步30分钟。"
+        "根据我的课表帮我安排明天下午去图书馆自习2小时和跑步30分钟。"
     )
 
     assert result.intent == "plan"
@@ -168,9 +231,7 @@ def test_student_handbook_questions_do_not_become_empty_plans():
 
 
 def test_question_word_does_not_hide_explicit_planning_request():
-    result = parse(
-        "明天下午去图书馆七楼自习2小时，可以帮我安排吗？"
-    )
+    result = parse("明天下午去图书馆七楼自习2小时，可以帮我安排吗？")
 
     assert result.intent == "plan"
     assert [task.id for task in result.tasks] == ["study"]
@@ -178,8 +239,7 @@ def test_question_word_does_not_hide_explicit_planning_request():
 
 def test_competition_demo_parses_minutes_without_cross_task_capture():
     result = parse(
-        "今天14点以后去图书馆学习2小时，取快递，"
-        "再去东操场跑步30分钟，18点前结束。"
+        "今天14点以后去图书馆学习2小时，取快递，再去东操场跑步30分钟，18点前结束。"
     )
     run = next(task for task in result.tasks if task.id == "run")
     study = next(task for task in result.tasks if task.id == "study")
@@ -203,8 +263,7 @@ def test_departure_time_and_origin_are_hard_start_context():
     parser = RuleBasedRequirementParser("Asia/Shanghai")
     result = parser.parse(
         query=(
-            "今天下午4点从第七教学楼出发，"
-            "去图书馆学习90分钟，之后去东操场跑步30分钟。"
+            "今天下午4点从第七教学楼出发，去图书馆学习90分钟，之后去东操场跑步30分钟。"
         ),
         now=datetime(
             2026,
@@ -218,7 +277,10 @@ def test_departure_time_and_origin_are_hard_start_context():
     study = next(task for task in result.tasks if task.id == "study")
 
     assert study.earliest_start.isoformat() == "2026-07-24T16:00:00+08:00"
-    assert study.latest_end.isoformat() == "2026-07-24T22:30:00+08:00"
+    # A generic study request has no hidden 22:30 curfew.  Venue hours and
+    # explicit user limits remain hard constraints; otherwise the full day is
+    # available to the online planner.
+    assert study.latest_end.isoformat() == "2026-07-24T23:59:00+08:00"
     assert study.preferred_period is None
     assert (
         parser.journey_origin_from_query(
@@ -324,8 +386,7 @@ def test_named_subject_periods_are_still_hard_class_constraints():
     )
     result = parser.parse(
         query=(
-            "今天第1至2节有高等数学课，第3至4节有大学英语课。"
-            "下课后去图书馆自习90分钟。"
+            "今天第1至2节有高等数学课，第3至4节有大学英语课。下课后去图书馆自习90分钟。"
         ),
         now=datetime(
             2026,
@@ -359,15 +420,15 @@ def test_parcel_without_user_deadline_uses_opening_hours_not_fake_18_deadline():
 
 
 def test_transport_mode_defaults_to_walk_and_honors_non_motor_request():
-    assert parse("明天去图书馆学习一小时。").preferences.transport_mode == "walk"
     assert (
-        parse("明天骑自行车去图书馆学习一小时。")
-        .preferences.transport_mode
+        parse("明天去图书馆学习一小时。").preferences.transport_mode == "walk"
+    )
+    assert (
+        parse("明天骑自行车去图书馆学习一小时。").preferences.transport_mode
         == "bicycle"
     )
     assert (
-        parse("明天骑电瓶车去图书馆学习一小时。")
-        .preferences.transport_mode
+        parse("明天骑电瓶车去图书馆学习一小时。").preferences.transport_mode
         == "electrobike"
     )
 
@@ -420,13 +481,14 @@ def test_complex_hdu_plan_keeps_courier_floor_and_sunshine_run_constraints():
     assert tasks["run"].duration_min == 40
     assert tasks["run"].location_raw == "西北田径场"
     assert "sunshine_run" in tasks["run"].tags
-    assert tasks["run"].depends_on == ["parcel"]
+    # A comma plus a later period enumerates wishes; only explicit sequencing
+    # words such as “然后/接着” create a dependency.
+    assert tasks["run"].depends_on == []
 
 
 def test_hdu_health_hot_water_and_indoor_sports_are_plannable_tasks():
     result = parse(
-        "明天下午去校医院就诊30分钟，之后打羽毛球1小时，"
-        "晚上回宿舍洗澡30分钟。"
+        "明天下午去校医院就诊30分钟，之后打羽毛球1小时，晚上回宿舍洗澡30分钟。"
     )
 
     tasks = {task.id: task for task in result.tasks}
@@ -447,16 +509,24 @@ def test_hdu_health_hot_water_and_indoor_sports_are_plannable_tasks():
 def test_explicit_calendar_date_does_not_hide_following_clock_time():
     parser = RuleBasedRequirementParser("Asia/Shanghai")
 
-    assert str(parser._overall_start("7月24日21点后去顺丰取快递")) == "21:00:00"
-    assert str(parser._overall_start("7月24日19点去西北田径场长跑")) == "19:00:00"
-    assert str(parser._overall_start("7月26日晚上23点30分回宿舍")) == "23:30:00"
-    assert str(parser._overall_start("7月25日15点45分去综合馆打羽毛球")) == "15:45:00"
+    assert (
+        str(parser._overall_start("7月24日21点后去顺丰取快递")) == "21:00:00"
+    )
+    assert (
+        str(parser._overall_start("7月24日19点去西北田径场长跑")) == "19:00:00"
+    )
+    assert (
+        str(parser._overall_start("7月26日晚上23点30分回宿舍")) == "23:30:00"
+    )
+    assert (
+        str(parser._overall_start("7月25日15点45分去综合馆打羽毛球"))
+        == "15:45:00"
+    )
 
 
 def test_common_academic_tasks_are_supported_without_online_model():
     result = parse(
-        "明天下午2点后在图书馆复习高数2小时，"
-        "然后写作业90分钟，晚上7点前全部完成。"
+        "明天下午2点后在图书馆复习高数2小时，然后写作业90分钟，晚上7点前全部完成。"
     )
 
     tasks = {task.id: task for task in result.tasks}
@@ -476,8 +546,7 @@ def test_common_academic_tasks_are_supported_without_online_model():
 
 def test_common_daily_life_and_activity_tasks_keep_explicit_order():
     result = parse(
-        "明天中午吃午饭45分钟，然后回宿舍洗衣服30分钟，"
-        "最后参加社团活动1小时。"
+        "明天中午吃午饭45分钟，然后回宿舍洗衣服30分钟，最后参加社团活动1小时。"
     )
 
     tasks = {task.id: task for task in result.tasks}
@@ -491,10 +560,128 @@ def test_common_daily_life_and_activity_tasks_keep_explicit_order():
     assert tasks["club"].depends_on == ["laundry"]
 
 
-def test_fixed_common_task_is_not_duplicated_by_fallback_catalog():
+def test_explicit_study_duration_is_not_marked_compressible():
+    result = parse("明天下午去图书馆自习90分钟，18点前结束。")
+
+    study = next(task for task in result.tasks if task.id == "study")
+    assert study.duration_min == 90
+    assert study.duration_source == "explicit"
+    assert study.min_duration_min is None
+    assert "elastic_duration" not in study.tags
+    assert study.shortest_acceptable_min() == 90
+
+
+def test_duration_before_task_keyword_is_also_explicit():
+    result = parse("明天下午安排90分钟自习，18点前结束。")
+
+    study = next(task for task in result.tasks if task.id == "study")
+    assert study.duration_min == 90
+    assert study.duration_source == "explicit"
+    assert study.min_duration_min is None
+    assert study.shortest_acceptable_min() == 90
+
+
+def test_daily_tasks_keep_their_own_explicit_durations():
     result = parse(
-        "明天下午3点到4点开组会，然后在图书馆复习2小时。"
+        "明天下午先取快递15分钟，然后吃晚饭30分钟，最后跑步45分钟。"
     )
+    tasks = {task.id: task for task in result.tasks}
+
+    assert tasks["parcel"].duration_min == 15
+    assert tasks["dinner"].duration_min == 30
+    assert tasks["run"].duration_min == 45
+    assert all(
+        tasks[task_id].duration_source == "explicit"
+        for task_id in ("parcel", "dinner", "run")
+    )
+
+
+def test_study_duration_upper_bound_is_preserved():
+    result = parse("明天去图书馆自习，不超过90分钟。")
+    study = next(task for task in result.tasks if task.id == "study")
+
+    assert study.duration_min == 90
+    assert study.min_duration_min == 60
+    assert study.max_duration_min == 90
+    assert study.duration_source == "bounded"
+    assert study.shortest_acceptable_min() == 60
+
+
+def test_study_duration_lower_bound_is_preserved():
+    result = parse("明天去图书馆自习，至少90分钟。")
+    study = next(task for task in result.tasks if task.id == "study")
+
+    assert study.duration_min == 120
+    assert study.min_duration_min == 90
+    assert study.max_duration_min is None
+    assert study.duration_source == "bounded"
+    assert study.shortest_acceptable_min() == 90
+
+
+def test_duration_range_stays_with_its_own_task():
+    result = parse("明天自习，不超过90分钟；跑步30到45分钟。")
+    tasks = {task.id: task for task in result.tasks}
+
+    assert tasks["study"].duration_min == 90
+    assert tasks["study"].min_duration_min == 60
+    assert tasks["study"].max_duration_min == 90
+    assert tasks["run"].duration_min == 30
+    assert tasks["run"].min_duration_min == 30
+    assert tasks["run"].max_duration_min == 45
+    assert tasks["run"].duration_source == "bounded"
+
+
+def test_rejected_study_location_is_not_selected():
+    result = parse("明天下午自习90分钟，不要去图书馆。")
+    study = next(task for task in result.tasks if task.id == "study")
+
+    assert study.title == "自习"
+    assert study.location_raw is None
+    assert study.location_id is None
+    assert study.excluded_locations == ["图书馆"]
+    assert "location_exclusion" in study.tags
+
+
+def test_location_rejection_before_task_is_recognized():
+    result = parse("图书馆太远不要去，明天下午自习90分钟。")
+    study = next(task for task in result.tasks if task.id == "study")
+
+    assert study.title == "自习"
+    assert study.location_raw is None
+    assert study.excluded_locations == ["图书馆"]
+
+
+def test_location_rejection_is_scoped_to_nearest_task():
+    result = parse("先取快递，不要去菜鸟驿站，再到图书馆自习90分钟。")
+    tasks = {task.id: task for task in result.tasks}
+
+    assert tasks["parcel"].location_raw is None
+    assert tasks["parcel"].excluded_locations == ["菜鸟驿站"]
+    assert tasks["study"].location_raw == "图书馆"
+    assert tasks["study"].excluded_locations == []
+
+
+def test_global_avoid_evening_boundary_applies_to_each_flexible_task():
+    result = parse("明天别排晚上，安排90分钟自习和30分钟跑步。")
+    tasks = {task.id: task for task in result.tasks}
+
+    assert tasks["study"].preferred_period == "day"
+    assert tasks["run"].preferred_period == "day"
+    assert tasks["study"].constraint_source == "user"
+    assert tasks["run"].constraint_source == "user"
+
+
+def test_explicit_afternoon_still_wins_over_global_avoid_evening():
+    result = parse("明天不要安排到晚上，下午自习90分钟。")
+    study = next(task for task in result.tasks if task.id == "study")
+
+    assert study.preferred_period == "afternoon"
+    assert study.earliest_start.hour == 13
+    assert study.latest_end.hour == 18
+
+
+def test_fixed_common_task_is_not_duplicated_by_fallback_catalog():
+    result = parse("明天下午3点到4点开组会，然后在图书馆复习2小时。")
 
     fixed = [task for task in result.tasks if task.fixed_start]
     assert len(fixed) == 1
@@ -503,10 +690,29 @@ def test_fixed_common_task_is_not_duplicated_by_fallback_catalog():
     assert [task.id for task in result.tasks].count("review") == 1
 
 
-def test_common_task_location_is_scoped_to_its_own_clause():
+def test_single_clock_events_keep_fixed_start_and_local_duration():
     result = parse(
-        "明天下午在实验室写代码2小时，再回宿舍休息30分钟。"
+        "今天下午上完课拿快递，然后晚上21:00要乐团排练。"
+        "中午12:40有一个20分钟的视频会议。"
     )
+
+    tasks = {task.id: task for task in result.tasks}
+    video = tasks["fixed_point_video_meeting_1240"]
+    rehearsal = tasks["fixed_point_rehearsal_2100"]
+
+    assert video.fixed_start.isoformat() == "2026-07-23T12:40:00+08:00"
+    assert video.fixed_end.isoformat() == "2026-07-23T13:00:00+08:00"
+    assert video.duration_min == 20
+    assert "duration_estimated" not in video.tags
+    assert rehearsal.fixed_start.isoformat() == "2026-07-23T21:00:00+08:00"
+    assert rehearsal.fixed_end.isoformat() == "2026-07-23T22:00:00+08:00"
+    assert "duration_estimated" in rehearsal.tags
+    assert "未说明时长" in (rehearsal.notes or "")
+    assert "meeting" not in tasks
+
+
+def test_common_task_location_is_scoped_to_its_own_clause():
+    result = parse("明天下午在实验室写代码2小时，再回宿舍休息30分钟。")
 
     tasks = {task.id: task for task in result.tasks}
     assert tasks["project"].location_raw == "实验室"

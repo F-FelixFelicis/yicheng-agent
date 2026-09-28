@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
-from itertools import permutations
+from itertools import pairwise, permutations
 from zoneinfo import ZoneInfo
 
 from app.container import AppContainer
@@ -24,39 +25,6 @@ def _quick_adjustment_strategy(query: str) -> str | None:
     if "减少行程中的等待时间" in query:
         return "waiting"
     return None
-
-
-def _apply_quick_adjustment_strategy(
-    tasks: list[Task],
-    strategy: str | None,
-) -> list[Task]:
-    if strategy is None or strategy in {"travel", "waiting"}:
-        return tasks
-    movable_indexes = [
-        index
-        for index, task in enumerate(tasks)
-        if task.flexibility == TaskFlexibility.MOVABLE
-    ]
-    movable = [tasks[index] for index in movable_indexes]
-    if len(movable) < 2:
-        return tasks
-    if strategy == "alternative":
-        movable = [*movable[1:], movable[0]]
-    elif strategy == "reverse_order":
-        movable.reverse()
-    previous_id: str | None = None
-    for rank, task in enumerate(movable):
-        movable[rank] = task.model_copy(
-            update={
-                "depends_on": [previous_id] if previous_id else [],
-                "importance": max(1, 5 - rank),
-            }
-        )
-        previous_id = task.id
-    adjusted = list(tasks)
-    for index, task in zip(movable_indexes, movable, strict=True):
-        adjusted[index] = task
-    return adjusted
 
 
 def _tasks_with_movable_order(
@@ -112,7 +80,7 @@ def _plan_idle_minutes(plan: Plan) -> int:
             0,
             int((following.start_at - current.end_at).total_seconds() // 60),
         )
-        for current, following in zip(ordered, ordered[1:])
+        for current, following in pairwise(ordered)
     )
 
 
@@ -124,7 +92,6 @@ def make_plan_node(container: AppContainer):
             if state["intent"] == "replan"
             else None
         )
-        tasks = _apply_quick_adjustment_strategy(tasks, quick_strategy)
         preferences = UserPreferences.model_validate(state["preferences"])
         if quick_strategy == "travel":
             preferences = preferences.model_copy(
@@ -220,6 +187,19 @@ def make_plan_node(container: AppContainer):
             },
             enforce_weather=enforce_weather,
             old_plan=(None if quick_strategy else old_plan),
+            # A quick adjustment changes what the search optimises for; the
+            # tasks, their order and their importance stay exactly as the
+            # student stated them.
+            objective_bias=quick_strategy,
+            avoid_starts=(
+                {
+                    item.task_id: item.start_at
+                    for item in old_plan.items
+                    if item.item_type == "task" and item.task_id
+                }
+                if old_plan and quick_strategy in {"alternative", "reverse_order"}
+                else {}
+            ),
             initial_location_id=state.get("initial_location_id"),
             initial_departure_at=(
                 datetime.fromisoformat(state["initial_departure_at"])
@@ -233,7 +213,8 @@ def make_plan_node(container: AppContainer):
             and old_plan
             and quick_strategy is None
         ):
-            result = container.replanner.replan(
+            result = await asyncio.to_thread(
+                container.replanner.replan,
                 user_id=state["user_id"],
                 thread_id=state["thread_id"],
                 tasks=tasks,
@@ -247,17 +228,23 @@ def make_plan_node(container: AppContainer):
                 if quick_strategy in {"travel", "waiting"}
                 else [tasks]
             )
-            candidates = [
-                container.scheduler.schedule(
-                    user_id=state["user_id"],
-                    thread_id=state["thread_id"],
-                    tasks=ordered_tasks,
-                    preferences=preferences,
-                    context=context,
-                    version=(old_plan.version + 1 if old_plan else 1),
-                )
-                for ordered_tasks in candidate_tasks
-            ]
+            def schedule_candidates():
+                return [
+                    container.scheduler.schedule(
+                        user_id=state["user_id"],
+                        thread_id=state["thread_id"],
+                        tasks=ordered_tasks,
+                        preferences=preferences,
+                        context=context,
+                        version=(old_plan.version + 1 if old_plan else 1),
+                    )
+                    for ordered_tasks in candidate_tasks
+                ]
+
+            # The scheduler performs CPU-heavy combinatorial search. Running
+            # it on the ASGI event-loop thread made one difficult plan block
+            # the homepage and health endpoint until the proxy timed out.
+            candidates = await asyncio.to_thread(schedule_candidates)
             if quick_strategy == "travel":
                 result = min(
                     candidates,
@@ -336,7 +323,12 @@ def _apply_weather_adjustment(
         old_item = old_items.get(task.id)
         location = normalized_locations.get(task.location_id or "", {})
         is_outdoor = "outdoor" in task.tags or location.get("is_outdoor")
-        if old_item and is_outdoor and old_item.end_at > risk_start:
+        if (
+            old_item
+            and is_outdoor
+            and old_item.end_at > risk_start
+            and task.flexibility == TaskFlexibility.MOVABLE
+        ):
             affected.append(task.id)
     if not affected:
         return tasks
@@ -372,7 +364,7 @@ def _apply_weather_adjustment(
                     }
                 )
             )
-        else:
+        elif task.flexibility == TaskFlexibility.MOVABLE:
             adjusted.append(
                 task.model_copy(
                     update={
@@ -386,4 +378,6 @@ def _apply_weather_adjustment(
                     }
                 )
             )
+        else:
+            adjusted.append(task)
     return adjusted

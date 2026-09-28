@@ -4,6 +4,7 @@ import asyncio
 import json
 from contextvars import ContextVar
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 import requests
@@ -12,6 +13,7 @@ from pydantic import ValidationError
 from app.errors import AppError
 from app.schemas.context import RetrievedFact
 from app.schemas.plan import Plan
+from app.schemas.plan_edit import PlanEdit
 from app.schemas.understand import UnderstandResult
 from app.schemas.weekly import WeeklyTextInterpretation
 
@@ -45,6 +47,7 @@ class OpenAICompatibleLLM:
         self.timeout_seconds = timeout_seconds
         self.prompt_dir = prompt_dir
         self.campus_context_path = campus_context_path
+        self._unavailable_models: set[str] = set()
         self._used_models: ContextVar[tuple[str, ...]] = ContextVar(
             f"used_llm_models_{id(self)}",
             default=(),
@@ -61,6 +64,28 @@ class OpenAICompatibleLLM:
         return " → ".join(self.models)
 
     @property
+    def active_models(self) -> tuple[str, ...]:
+        """The chain as it stands now, minus models proven uncallable."""
+        live = tuple(
+            name for name in self.models if name not in self._unavailable_models
+        )
+        return live or self.models
+
+    @staticmethod
+    def _is_permanently_unavailable(exc: Exception) -> bool:
+        """Whether retrying this model on later requests is pointless.
+
+        404 means the account cannot see the model at all, and 403 is how the
+        provider reports an exhausted per-model quota. 400 covers a model that
+        rejects a parameter the planner always sends — a thinking-only model
+        refusing `enable_thinking: false`, for one. A 401 is a key problem
+        rather than a model problem, and 429 and 5xx are temporary, so none of
+        those retire a model.
+        """
+        response = getattr(exc, "response", None)
+        return getattr(response, "status_code", None) in {400, 403, 404}
+
+    @property
     def used_model_label(self) -> str | None:
         used = self._used_models.get()
         return " → ".join(used) if used else None
@@ -74,12 +99,47 @@ class OpenAICompatibleLLM:
         if model not in used:
             self._used_models.set((*used, model))
 
+    @staticmethod
+    def _conversation_messages(
+        history: list[dict[str, str]] | None,
+        *,
+        current: str,
+    ) -> list[dict[str, str]]:
+        """Return recent turns as real chat messages, without duplicating now.
+
+        Qwen's OpenAI-compatible endpoint preserves conversational context
+        through the ordered ``messages`` array.  Flattening history into a
+        single prompt string loses the user/assistant boundary and makes
+        references such as “把这个挪到下午” much less reliable.
+        """
+
+        turns: list[dict[str, str]] = []
+        for raw in history or []:
+            role = str(raw.get("role", "")).strip().lower()
+            content = str(raw.get("content", "")).strip()
+            if role not in {"user", "assistant"} or not content:
+                continue
+            turns.append({"role": role, "content": content})
+
+        # The API persists the incoming message before invoking the graph, so
+        # the newest history entry can be the request we append below.
+        while (
+            turns
+            and turns[-1]["role"] == "user"
+            and turns[-1]["content"] == current.strip()
+        ):
+            turns.pop()
+        # Eight complete exchanges are enough for pronoun resolution while
+        # keeping the current request prominent at the end of the context.
+        return turns[-16:]
+
     async def parse_requirement(
         self,
         *,
         query: str,
         now_iso: str,
         memory_context: list[dict[str, Any]] | None = None,
+        history: list[dict[str, str]] | None = None,
     ) -> UnderstandResult:
         if not self.configured:
             raise AppError(
@@ -97,16 +157,34 @@ class OpenAICompatibleLLM:
                 encoding="utf-8"
             )
         schema = UnderstandResult.model_json_schema()
+        # Reference material first, the request last.  The schema alone
+        # runs to thousands of tokens; with the request in front of it the
+        # model reliably dropped stated constraints such as “白天”.
+        system_context = (
+            prompt
+            + "\n\n"
+            "<json_schema>\n"
+            f"{json.dumps(schema, ensure_ascii=False)}\n"
+            "</json_schema>\n"
+            "<campus_time_context>\n"
+            f"{campus_context}\n"
+            "</campus_time_context>\n"
+            "<user_memory_context>\n"
+            f"{json.dumps(memory_context or [], ensure_ascii=False)}"
+            "\n</user_memory_context>\n"
+            f"<now>{now_iso}</now>\n"
+        )
+        previous_turns = self._conversation_messages(history, current=query)
         messages = [
-            {"role": "system", "content": prompt},
+            {"role": "system", "content": system_context},
+            *previous_turns,
             {
                 "role": "user",
                 "content": (
-                    f"now={now_iso}\nquery={query}\n"
-                    f"campus_time_context={campus_context}\n"
-                    "user_memory_context="
-                    f"{json.dumps(memory_context or [], ensure_ascii=False)}\n"
-                    f"JSON Schema={json.dumps(schema, ensure_ascii=False)}"
+                    f"<request>\n{query}\n</request>\n"
+                    "先逐条对照本轮 request 中出现的任务、时段、时长、次数和"
+                    "顺序词；没有明确出现的时段不得猜测。结合此前对话消解"
+                    "‘这个/那个/还是’等指代，然后只输出 JSON。"
                 ),
             },
         ]
@@ -129,6 +207,87 @@ class OpenAICompatibleLLM:
                     temperature=0,
                 )
                 return UnderstandResult.model_validate_json(payload)
+            except (ValidationError, json.JSONDecodeError, KeyError) as exc:
+                last_error = exc
+        raise AppError(
+            "LLM_OUTPUT_INVALID",
+            "模型连续两次未返回合法结构",
+            status_code=502,
+            retryable=True,
+            details=[{"reason": str(last_error)}],
+        )
+
+    async def parse_plan_edit(
+        self,
+        *,
+        query: str,
+        now_iso: str,
+        plan_summary: str,
+        history: list[dict[str, str]] | None = None,
+    ) -> PlanEdit:
+        """Read a follow-up as a change to the plan the student already has.
+
+        The model is given the day and the conversation so it can resolve
+        “把这个挪到下午”, and it answers with the change rather than a new
+        day — re-emitting the whole plan is how the arrangements nobody
+        mentioned get lost.
+        """
+
+        if not self.configured:
+            raise AppError(
+                "LLM_NOT_CONFIGURED",
+                "大模型尚未配置",
+                status_code=503,
+                retryable=False,
+            )
+        prompt = (self.prompt_dir / "plan_edit.md").read_text(
+            encoding="utf-8"
+        )
+        schema = PlanEdit.model_json_schema()
+        previous_turns = self._conversation_messages(history, current=query)
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    prompt
+                    + "\n\n"
+                    "<json_schema>\n"
+                    f"{json.dumps(schema, ensure_ascii=False)}\n"
+                    "</json_schema>\n"
+                    "<current_plan>\n"
+                    f"{plan_summary}\n"
+                    "</current_plan>\n"
+                    f"<now>{now_iso}</now>\n"
+                ),
+            },
+            *previous_turns,
+            {
+                "role": "user",
+                "content": (
+                    f"<request>\n{query}\n</request>\n"
+                    "只输出被点名的改动。没被提到的安排不要出现在 operations 里。"
+                ),
+            },
+        ]
+        last_error: Exception | None = None
+        for attempt in range(2):
+            if attempt and last_error:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "上一次输出未通过校验。只返回修正后的 JSON。"
+                            f"错误：{last_error}"
+                        ),
+                    }
+                )
+            try:
+                payload = await self._chat(
+                    messages,
+                    response_format={"type": "json_object"},
+                    temperature=0,
+                )
+                return PlanEdit.model_validate_json(payload)
             except (ValidationError, json.JSONDecodeError, KeyError) as exc:
                 last_error = exc
         raise AppError(
@@ -320,7 +479,33 @@ class OpenAICompatibleLLM:
         }
         last_error: Exception | None = None
         attempted_models: list[str] = []
-        for index, model in enumerate(self.models):
+        # Every model that returns usable JSON measured 6.7-11s (see
+        # reports/model_probe.json), so the old flat 6s fallback budget
+        # guaranteed a timeout and made the chain decorative. Give a fallback
+        # room to actually answer, but bound the whole chain so a bad day
+        # cannot turn into a minute of waiting — the rule parser still works
+        # when every model fails.
+        started = monotonic()
+        primary_budget = min(self.timeout_seconds, 18)
+        fallback_budget = min(self.timeout_seconds, 12)
+        total_budget = primary_budget + 2 * fallback_budget
+        # A deployment's .env outlives the code that shipped with it, so the
+        # configured chain can name a model the account can no longer call.
+        # Retrying it on every request spends the budget on a certain failure;
+        # dropping it here lets a stale config heal itself without an edit on
+        # the server. The last candidate is never dropped — an empty chain
+        # would hide the outage instead of reporting it.
+        candidates = [
+            name for name in self.models if name not in self._unavailable_models
+        ] or list(self.models)
+        for index, model in enumerate(candidates):
+            if index:
+                remaining = total_budget - (monotonic() - started)
+                if remaining < 4:
+                    break
+                attempt_budget = min(fallback_budget, remaining)
+            else:
+                attempt_budget = primary_budget
             attempted_models.append(model)
             body: dict[str, Any] = {
                 "model": model,
@@ -338,11 +523,7 @@ class OpenAICompatibleLLM:
                     url,
                     body,
                     headers,
-                    (
-                        min(self.timeout_seconds, 18)
-                        if index == 0
-                        else min(self.timeout_seconds, 6)
-                    ),
+                    attempt_budget,
                 )
                 content = payload["choices"][0]["message"]["content"]
                 if not isinstance(content, str) or not content.strip():
@@ -360,6 +541,8 @@ class OpenAICompatibleLLM:
                 # model, and malformed provider responses all move to the
                 # next configured model. No provider detail reaches the user.
                 last_error = exc
+                if self._is_permanently_unavailable(exc) and len(candidates) > 1:
+                    self._unavailable_models.add(model)
                 continue
         raise AppError(
             "LLM_PROVIDER_ERROR",

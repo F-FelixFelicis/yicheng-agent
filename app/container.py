@@ -14,12 +14,19 @@ from app.providers.amap import (
 )
 from app.providers.campus_rules import CampusRulesRepository
 from app.providers.fallback import RouteFallbackService, WeatherFallbackService
+from app.providers.hduhelp import HduHelpClient
 from app.providers.location_repository import LocationRepository
 from app.providers.rag import KnowledgeRepository
 from app.providers.route_static import StaticRouteProvider
 from app.providers.weather_static import StaticWeatherProvider
 from app.repositories.academic_calendar import AcademicCalendarRepository
+from app.repositories.accounts import AccountRepository
+from app.repositories.agenda_edits import AgendaEditRepository
+from app.repositories.connections import ExternalConnectionRepository
+from app.repositories.conversations import ConversationRepository
 from app.repositories.database import Database
+from app.repositories.external_agenda import ExternalAgendaRepository
+from app.repositories.external_data import ExternalDataRepository
 from app.repositories.memories import MemoryRepository
 from app.repositories.plans import PlanRepository
 from app.repositories.reminders import ReminderSettingsRepository
@@ -27,6 +34,7 @@ from app.repositories.runs import RunRepository
 from app.repositories.timetables import TimetableRepository
 from app.repositories.weekly import WeeklyPlanRepository
 from app.services.agenda import AgendaService
+from app.services.credentials import CredentialCipher
 from app.services.llm import OpenAICompatibleLLM
 from app.services.replanner import Replanner
 from app.services.requirement_parser import RuleBasedRequirementParser
@@ -43,6 +51,14 @@ class AppContainer:
     settings: Settings
     campus_profile: dict
     database: Database
+    accounts: AccountRepository
+    conversations: ConversationRepository
+    external_connections: ExternalConnectionRepository
+    external_agenda: ExternalAgendaRepository
+    agenda_edits: AgendaEditRepository
+    external_data: ExternalDataRepository
+    credential_cipher: CredentialCipher
+    hduhelp: HduHelpClient
     plans: PlanRepository
     reminders: ReminderSettingsRepository
     memories: MemoryRepository
@@ -79,10 +95,7 @@ def _load_campus_profile(data_dir: Path) -> dict:
 
 def _profile_amap_settings(profile: dict) -> dict[str, str]:
     """Read non-secret AMap settings from the active campus profile."""
-    raw = (
-        profile.get("external_services", {})
-        .get("amap", {})
-    )
+    raw = profile.get("external_services", {}).get("amap", {})
     return {
         key: str(raw.get(key, "")).strip()
         for key in ("weather_adcode", "search_city", "campus_query")
@@ -105,6 +118,17 @@ def _load_class_periods(
 def build_container(settings: Settings) -> AppContainer:
     database = Database(settings.app_database_path)
     database.initialize()
+    accounts = AccountRepository(database)
+    conversations = ConversationRepository(database)
+    external_connections = ExternalConnectionRepository(database)
+    external_agenda = ExternalAgendaRepository(database)
+    agenda_edits = AgendaEditRepository(database)
+    external_data = ExternalDataRepository(database)
+    credential_cipher = CredentialCipher(settings.credential_secret)
+    hduhelp = HduHelpClient(
+        base_url=settings.hduhelp_api_base_url,
+        timeout_seconds=settings.hduhelp_timeout_seconds,
+    )
     locations = LocationRepository(settings.app_data_dir / "locations.json")
     campus_profile = _load_campus_profile(settings.app_data_dir)
     amap_profile = _profile_amap_settings(campus_profile)
@@ -139,12 +163,9 @@ def build_container(settings: Settings) -> AppContainer:
     memories = MemoryRepository(database)
     plans = PlanRepository(database)
     reminders = ReminderSettingsRepository(database)
-    class_periods = _load_class_periods(
-        settings.app_data_dir / "class_periods.json"
-    )
-    weather_city_adcode = (
-        settings.weather_city_adcode
-        or amap_profile.get("weather_adcode", "")
+    class_periods = _load_class_periods(settings.app_data_dir / "class_periods.json")
+    weather_city_adcode = settings.weather_city_adcode or amap_profile.get(
+        "weather_adcode", ""
     )
     geocoder = (
         AmapGeocodingProvider(
@@ -177,6 +198,8 @@ def build_container(settings: Settings) -> AppContainer:
     agenda = AgendaService(
         plans=plans,
         timetables=timetables,
+        external_agenda=external_agenda,
+        agenda_edits=agenda_edits,
         academic_calendar=academic_calendar,
         memories=memories,
         locations=locations,
@@ -220,6 +243,14 @@ def build_container(settings: Settings) -> AppContainer:
         settings=settings,
         campus_profile=campus_profile,
         database=database,
+        accounts=accounts,
+        conversations=conversations,
+        external_connections=external_connections,
+        external_agenda=external_agenda,
+        agenda_edits=agenda_edits,
+        external_data=external_data,
+        credential_cipher=credential_cipher,
+        hduhelp=hduhelp,
         plans=plans,
         reminders=reminders,
         memories=memories,
@@ -266,8 +297,6 @@ def build_container(settings: Settings) -> AppContainer:
             enable_thinking=settings.llm_enable_thinking,
             timeout_seconds=settings.llm_timeout_seconds,
             prompt_dir=BASE_DIR / "prompts",
-            campus_context_path=(
-                settings.app_data_dir / "class_periods.json"
-            ),
+            campus_context_path=(settings.app_data_dir / "class_periods.json"),
         ),
     )

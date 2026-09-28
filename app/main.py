@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
@@ -10,15 +11,16 @@ from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.api import (
-    agenda,
     academic_calendar,
+    agenda,
     auth,
     campuses,
     chat,
+    conversations,
     demos,
+    hduhelp,
     health,
     memories,
-    profiles,
     timetables,
     weeks,
 )
@@ -50,6 +52,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         title="易程智策 Campus Agent",
         version="0.1.0",
         lifespan=lifespan,
+        docs_url="/docs" if active_settings.app_docs_enabled else None,
+        redoc_url="/redoc" if active_settings.app_docs_enabled else None,
+        openapi_url=(
+            "/openapi.json" if active_settings.app_docs_enabled else None
+        ),
     )
     application.state.access_manager = AccessManager(
         enabled=active_settings.app_access_enabled,
@@ -81,7 +88,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 if authorization.startswith("Bearer ")
                 else ""
             )
-            if not token or manager.verify(token) is None:
+            claims = manager.verify_claims(token) if token else None
+            if claims is None:
                 return JSONResponse(
                     status_code=401,
                     content={
@@ -89,13 +97,70 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                         "trace_id": f"trace_{uuid4().hex}",
                         "error": {
                             "code": "AUTH_REQUIRED",
-                            "message": "请先使用比赛测试账号登录",
+                            "message": "请先登录易程智策账号或使用测试入口",
                             "details": [],
                             "retryable": False,
                         },
                     },
                 )
+            mode = str(claims.get("mode") or "")
+            user_id = str(claims.get("uid") or "")
+            user_match = re.match(r"^/api/v1/users/([^/]+)", path)
+            if mode not in {"test", "normal"}:
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "error": {
+                            "code": "SESSION_MODE_REQUIRED",
+                            "message": "当前登录状态已失效，请重新登录",
+                            "details": [],
+                            "retryable": False,
+                        }
+                    },
+                )
+            if user_match and user_match.group(1) != user_id:
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "error": {
+                            "code": "USER_SCOPE_MISMATCH",
+                            "message": "当前登录无权访问这个个人空间",
+                            "details": [],
+                            "retryable": False,
+                        }
+                    },
+                )
+            request.state.access_claims = claims
         return await call_next(request)
+
+    @application.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path in {"/", "/index.html", "/app.js", "/styles.css"}:
+            response.headers["Cache-Control"] = "no-cache"
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), geolocation=(), microphone=(), payment=()",
+        )
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            (
+                "default-src 'self'; "
+                "script-src 'self'; "
+                "style-src 'self'; "
+                "img-src 'self' data:; "
+                "font-src 'self'; "
+                "connect-src 'self'; "
+                "object-src 'none'; "
+                "base-uri 'self'; "
+                "frame-ancestors 'none'; "
+                "form-action 'self'"
+            ),
+        )
+        return response
 
     @application.exception_handler(AppError)
     async def handle_app_error(
@@ -145,10 +210,11 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     application.include_router(health.router)
     application.include_router(auth.router)
+    application.include_router(hduhelp.router)
     application.include_router(chat.router)
+    application.include_router(conversations.router)
     application.include_router(demos.router)
     application.include_router(memories.router)
-    application.include_router(profiles.router)
     application.include_router(agenda.router)
     application.include_router(timetables.router)
     application.include_router(academic_calendar.router)

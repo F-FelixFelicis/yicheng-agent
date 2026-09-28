@@ -8,20 +8,32 @@
       content="面向杭电学生的个性化日程、校园规划与生活关怀助手"
     />
     <title>易程智策 · 我的校园日程</title>
-    <link rel="stylesheet" href="/styles.css?v=20260804-10" />
+    <link rel="stylesheet" href="/styles.css?v=20260916-1" />
+    <link rel="icon" href="/favicon.ico?v=20260821-1" sizes="any" />
+    <link rel="icon" type="image/png" href="/assets/icon-192.png?v=20260821-1" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=20260821-1" />
+    <link rel="manifest" href="/manifest.webmanifest?v=20260821-1" />
+    <meta name="theme-color" content="#f5f6f8" />
+    <meta name="apple-mobile-web-app-title" content="易程智策" />
   </head>
-  <body class="has-plan-result">
+  <body>
     <section id="access-gate" class="access-gate" hidden>
       <form id="login-form" class="access-card">
-        <div class="brand-mark" aria-hidden="true">易</div>
-        <p class="eyebrow">比赛测试入口</p>
-        <h1>登录后体验易程智策</h1>
-        <p>
-          为防止公开接口被恶意调用，规划、地图和天气能力仅向持有
-          测试账号的评审与体验者开放。
-        </p>
+        <img class="brand-mark" src="/assets/yicheng-logo.png?v=20260821-1" alt="" />
+        <p class="eyebrow">产品入口</p>
+        <h1 id="access-title">进入易程智策</h1>
+        <p id="access-description">请先输入产品统一入口账号和密码。</p>
+        <div class="access-tabs" role="tablist" aria-label="登录方式" hidden>
+          <button type="button" class="active" data-auth-view="login">账号登录</button>
+          <button type="button" data-auth-view="register">创建账号</button>
+          <button type="button" data-auth-view="test">测试入口</button>
+        </div>
+        <label id="login-display-name-field" hidden>
+          昵称（可选）
+          <input id="login-display-name" type="text" autocomplete="name" maxlength="40" />
+        </label>
         <label>
-          测试账号
+          <span id="login-username-label">账号</span>
           <input
             id="login-username"
             type="text"
@@ -30,7 +42,7 @@
           />
         </label>
         <label>
-          测试密码
+          密码
           <input
             id="login-password"
             type="password"
@@ -38,15 +50,17 @@
             required
           />
         </label>
-        <button class="primary" type="submit">进入测试</button>
-        <small id="login-message">
-          请输入参赛材料中提供的测试账号和密码。
-        </small>
+        <label id="login-password-confirm-field" hidden>
+          确认密码
+          <input id="login-password-confirm" type="password" autocomplete="new-password" />
+        </label>
+        <button id="login-submit" class="primary" type="submit">登录</button>
+        <small id="login-message">验证后可登录个人账号，或直接进入共享测试空间。</small>
       </form>
     </section>
     <header class="masthead">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">易</div>
+        <img class="brand-mark" src="/assets/yicheng-logo.png?v=20260821-1" alt="" />
         <div>
           <p class="eyebrow">杭电个性化校园日程助手</p>
           <h1>易程智策</h1>
@@ -56,15 +70,15 @@
       <div class="header-status">
         <span id="clock" class="status subtle">正在获取北京时间…</span>
         <span id="health" class="status">正在检查服务…</span>
-        <span id="save-state" class="status subtle">尚未生成当前计划</span>
-        <button id="logout" class="status subtle" hidden>退出测试</button>
+        <span id="save-state" class="status subtle" hidden></span>
+        <button id="logout" class="status subtle" hidden>退出</button>
       </div>
       <div class="mobile-header-actions" aria-label="工作区菜单">
         <button id="history-toggle" class="icon-button" type="button" aria-controls="history-sidebar" aria-expanded="false">
           历史
         </button>
-        <button id="tools-toggle" class="icon-button" type="button" aria-controls="tools-sidebar" aria-expanded="false">
-          工具
+        <button id="tools-toggle" class="icon-button" type="button" aria-controls="conversation-outline" aria-expanded="false" hidden>
+          定位
         </button>
       </div>
     </header>
@@ -72,56 +86,37 @@
     <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
 
     <main>
-      <section class="demo-strip" aria-label="比赛演示案例">
-        <div>
-          <p class="eyebrow">一键复现</p>
-          <strong>四个重点演示场景</strong>
-        </div>
-        <div id="demo-buttons" class="demo-buttons"></div>
-        <button id="reset" class="ghost danger">复位演示</button>
-      </section>
-
       <section class="workspace">
         <aside id="history-sidebar" class="history-sidebar" aria-label="对话历史">
           <div class="history-heading">
             <div>
               <p class="step">Workspace</p>
-              <h2>对话历史</h2>
+              <h2>我的空间</h2>
             </div>
             <div class="history-heading-actions">
-              <button id="new-conversation" class="icon-button" type="button" title="清空当前输入">＋</button>
               <button id="history-close" class="icon-button mobile-only" type="button" aria-label="关闭历史">×</button>
             </div>
           </div>
-          <section class="sidebar-demos" aria-label="场景演示">
-            <h2>场景演示</h2>
-            <div id="sidebar-demo-buttons" class="sidebar-demo-buttons"></div>
-          </section>
           <nav class="workspace-nav" aria-label="工作区页面">
-            <p class="workspace-nav-label">我的空间</p>
             <button type="button" class="workspace-nav-button active" data-view="chat">
               <span class="nav-icon">⌁</span><span>对话</span><small>随时规划与调整</small>
             </button>
             <button type="button" class="workspace-nav-button" data-view="schedule">
               <span class="nav-icon">▦</span><span>日程</span><small>日 · 周 · 月</small>
             </button>
-            <button type="button" class="workspace-nav-button" data-view="timetable">
-              <span class="nav-icon">▤</span><span>我的课表</span><small>导入与校历</small>
-            </button>
             <button type="button" class="workspace-nav-button" data-view="preferences">
               <span class="nav-icon">♡</span><span>偏好</span><small>让安排越来越懂你</small>
             </button>
-            <button type="button" class="workspace-nav-button" data-view="backup">
-              <span class="nav-icon">⇩</span><span>备份</span><small>换设备也不丢数据</small>
+            <button type="button" class="workspace-nav-button" data-view="campus-data">
+              <span class="nav-icon">▤</span><span>校园数据</span><small>杭助 · 课表</small>
             </button>
           </nav>
-          <div class="history-section-label">最近使用</div>
+          <div class="history-section-label">
+            <strong>对话历史</strong>
+            <small>最近记录</small>
+          </div>
           <div id="history-list" class="history-list"></div>
           <p id="history-empty" class="history-empty">还没有对话。先告诉我今天要完成什么。</p>
-          <div class="history-footer">
-            <span class="history-dot"></span>
-            <span>本机保存最近输入</span>
-          </div>
         </aside>
 
         <div class="workspace-main">
@@ -132,10 +127,6 @@
                 <p class="step">新对话</p>
                 <h2>今天想完成什么？</h2>
               </div>
-              <select id="mode" aria-label="运行模式">
-                <option value="auto">智能联网</option>
-                <option value="live">强制实时</option>
-              </select>
             </div>
             <textarea
               id="query"
@@ -144,35 +135,26 @@
             ></textarea>
             <div class="composer-footer">
               <span>按你的课表、时间和地点安排</span>
-              <button id="submit" class="primary">发送给易程智策</button>
+              <div class="composer-footer-actions">
+                <button id="result-reopen" type="button" class="ghost" hidden>
+                  返回刚才方案
+                </button>
+                <button id="submit" class="primary">发送给易程智策</button>
+              </div>
             </div>
           </article>
 
           <nav class="quick-access" aria-label="快捷入口">
             <span class="quick-access-label">快速查看</span>
             <button type="button" data-view="schedule">日程总览</button>
-            <button type="button" data-view="timetable">我的课表</button>
+            <button type="button" data-view="campus-data">校园数据</button>
             <button type="button" data-view="preferences">偏好设置</button>
           </nav>
 
         </section>
 
         <aside id="tools-sidebar" class="column controls-column tools-sidebar" aria-label="工作区工具">
-          <div class="tools-heading">
-            <div>
-              <p class="step">Workspace</p>
-              <h2>工作区导航</h2>
-            </div>
-            <button id="tools-close" class="icon-button mobile-only" type="button" aria-label="关闭工具">×</button>
-          </div>
-          <nav class="tools-nav" aria-label="工作区导航选项">
-            <button type="button" class="tool-nav-button" data-view="schedule" data-schedule-mode="day"><span>▣</span>今日计划</button>
-            <button type="button" class="tool-nav-button" data-view="schedule" data-schedule-mode="week"><span>◷</span>本周安排</button>
-            <button type="button" class="tool-nav-button" data-view="timetable"><span>▤</span>我的课表</button>
-            <button type="button" class="tool-nav-button" data-view="preferences"><span>♡</span>偏好与习惯</button>
-            <button type="button" class="tool-nav-button" data-view="backup"><span>⇩</span>数据备份</button>
-          </nav>
-          <div class="tools-hint">需要时展开一项，重点始终留在中间对话区。</div>
+          <button id="tools-close" class="icon-button mobile-only" type="button" aria-label="关闭定位">×</button>
 
           <article class="panel campus-panel" hidden>
             <div class="panel-heading compact">
@@ -224,101 +206,60 @@
             </div>
           </article>
 
+          <section id="campus-data-workspace" class="campus-data-workspace" hidden>
+          <article class="panel hduhelp-panel tool-collapsible">
+            <div class="panel-heading compact">
+              <div>
+                <p class="step">校园账号</p>
+                <h2>杭电助手</h2>
+              </div>
+              <span id="hduhelp-badge" class="connection-badge">未连接</span>
+            </div>
+            <p class="panel-note">
+              绑定个人访问令牌后同步课程、考试、图书馆预约、二课、志愿活动等校园数据。
+            </p>
+            <section class="hduhelp-card" aria-labelledby="hduhelp-title">
+              <div class="hduhelp-card-heading">
+                <div>
+                  <p class="integration-label">个人数据连接</p>
+                  <h3 id="hduhelp-title">杭电助手个人令牌</h3>
+                </div>
+              </div>
+              <p class="panel-note">
+                每位用户绑定自己的个人访问令牌；令牌在服务器加密保存，不会显示或导出。
+              </p>
+              <div id="hduhelp-connect-form" class="hduhelp-connect-form">
+                <input id="hduhelp-token" type="password" placeholder="粘贴个人访问令牌"
+                  autocomplete="off" spellcheck="false" aria-label="杭电助手个人访问令牌" />
+                <button id="hduhelp-connect" class="primary" type="button">验证并连接</button>
+              </div>
+            </section>
+            <div id="hduhelp-sync-form" class="hduhelp-sync-form" hidden>
+              <button id="hduhelp-sync" class="primary" type="button">同步全部校园数据</button>
+              <button id="hduhelp-disconnect" class="text-button danger-link" type="button">退出杭助账号</button>
+            </div>
+            <div id="hduhelp-data-summary" class="hduhelp-data-summary"></div>
+            <p id="hduhelp-state" class="storage-note">
+              测试体验可以不连接；正常使用时建议连接自己的杭电助手账号。
+            </p>
+          </article>
+
           <article class="panel timetable-panel tool-collapsible">
             <div class="panel-heading compact">
               <div>
                 <p class="step">个人课表</p>
-                <h2>导入后自动避开上课时间</h2>
+                <h2>按学期查看课程</h2>
               </div>
             </div>
-            <p class="panel-note">
-              每位用户都可以导入自己的教务系统课表 PDF，或使用
-              Excel、CSV、JSON。确认预览后，课程才会成为不可移动的
-              个人时间约束。
-            </p>
-            <div class="timetable-form">
-              <input
-                id="timetable-name"
-                type="text"
-                value="我的课表"
-                aria-label="课表名称"
-                maxlength="80"
-              />
-              <div class="term-fields">
-                <label>
-                  第一教学周周一
-                  <input id="term-start" type="date" required />
-                </label>
-                <label>
-                  学期结束
-                  <input id="term-end" type="date" />
-                </label>
-              </div>
-              <label class="file-picker">
-                <span>选择课表文件</span>
-                <input
-                  id="timetable-file"
-                  type="file"
-                  accept=".pdf,.xlsx,.csv,.json"
-                />
-              </label>
-              <button id="timetable-import" class="ghost">识别并预览课表</button>
-              <button id="timetable-confirm" class="primary" hidden>
-                确认启用这份课表
-              </button>
+            <div id="timetable-term-controls" class="timetable-term-controls" hidden>
+              <label for="timetable-term-view">查看课表学期</label>
+              <select id="timetable-term-view" aria-label="选择要查看的课表学期"></select>
             </div>
             <div id="timetable-summary" class="timetable-summary muted">
-              当前还没有导入个人课表。
+              当前还没有同步个人课表。
             </div>
-            <button id="timetable-clear" class="text-button danger-link" hidden>
-              清空我的课表
-            </button>
-            <details class="calendar-editor">
-              <summary>学校临时调课与停课</summary>
-              <p class="panel-note">
-                法定节假日会自动参考国家日历；学校补哪天的课必须以
-                教务通知为准，可在这里手动覆盖。
-              </p>
-              <div class="calendar-form">
-                <input
-                  id="calendar-date"
-                  type="date"
-                  aria-label="校历调整日期"
-                />
-                <select id="calendar-action" aria-label="当天课程安排">
-                  <option value="no_class">当天不上课</option>
-                  <option value="makeup">按其他星期补课</option>
-                  <option value="normal">按当天正常课表</option>
-                </select>
-                <select
-                  id="calendar-weekday"
-                  aria-label="补星期几的课程"
-                  hidden
-                >
-                  <option value="1">补星期一的课</option>
-                  <option value="2">补星期二的课</option>
-                  <option value="3">补星期三的课</option>
-                  <option value="4">补星期四的课</option>
-                  <option value="5">补星期五的课</option>
-                  <option value="6">补星期六的课</option>
-                  <option value="7">补星期日的课</option>
-                </select>
-                <input
-                  id="calendar-label"
-                  type="text"
-                  placeholder="例如：校庆停课 / 补周五课程"
-                  maxlength="100"
-                />
-                <button id="calendar-save" class="ghost">保存这天的安排</button>
-              </div>
-              <div id="calendar-list" class="calendar-list muted">
-                暂无学校校历调整。
-              </div>
-            </details>
-            <p class="storage-note">
-              当前为公开测试版；系统更新时，体验数据可能重置。
-            </p>
           </article>
+          </section>
 
           <article class="panel memory-panel tool-collapsible">
             <div class="panel-heading compact">
@@ -327,25 +268,23 @@
                 <h2>我的偏好与习惯</h2>
               </div>
             </div>
-            <p class="panel-note">
-              只保存你主动设置的内容，可随时停用、修改或删除。
-            </p>
             <div class="personalization-control">
               <label class="toggle-row">
                 <span>
-                  <strong>个性化习惯建议</strong>
-                  <small>发现重复行为后先询问，绝不自动加入日程</small>
+                  <strong>智能偏好推荐</strong>
+                  <small>根据对话中重复采用的安排生成建议，仅在确认后保存</small>
                 </span>
                 <input
                   id="personalization-toggle"
                   type="checkbox"
                   role="switch"
-                  aria-label="启用个性化习惯建议"
+                  aria-label="启用智能偏好推荐"
                 />
               </label>
               <p id="personalization-state" class="panel-note">
                 当前关闭。
               </p>
+              <div id="preference-candidates" class="preference-candidates" hidden></div>
               <button
                 id="personalization-reset"
                 class="text-button"
@@ -360,23 +299,43 @@
                 <option value="walking_speed">步行节奏</option>
                 <option value="transport_mode">常用出行方式</option>
                 <option value="avoid_congestion">偏好错峰通勤</option>
-                <option value="avoid_rain">避雨偏好</option>
-                <option value="avoid_tight_schedule">日程松紧</option>
-                <option value="preferred_locations">常用地点</option>
+                <option value="schedule_pace">日程节奏</option>
+                <option value="activity_location">事项地点偏好（可自定义）</option>
                 <option value="preferred_study_period">高效学习时段</option>
-                <option value="preferred_study_location">常用自习地点</option>
-                <option value="usual_bedtime">常用就寝时间</option>
-                <option value="usual_wake_time">常用起床时间</option>
-                <option value="sleep_goal_hours">希望睡眠时长</option>
-                <option value="weekly_daily_focus_limit_min">
-                  每日自主安排上限
-                </option>
+                <option value="preferred_study_location">自习地点</option>
+                <option value="custom_note">自定义偏好</option>
               </select>
+              <select
+                id="memory-value-select"
+                aria-label="选择偏好值"
+                hidden
+              ></select>
+              <div id="memory-location-pair" class="memory-location-pair" hidden>
+                <input
+                  id="memory-activity"
+                  type="text"
+                  placeholder="事项，例如：跑步"
+                  maxlength="80"
+                />
+                <input
+                  id="memory-location"
+                  type="text"
+                  placeholder="地点，例如：东操场"
+                  maxlength="120"
+                />
+              </div>
+              <input
+                id="memory-custom-label"
+                type="text"
+                placeholder="偏好名称，例如：排练前准备时间"
+                maxlength="80"
+                hidden
+              />
               <input
                 id="memory-value"
                 type="text"
                 placeholder="例如：15分钟"
-                maxlength="120"
+                maxlength="500"
               />
               <button id="memory-save" class="ghost">保存记忆</button>
             </div>
@@ -385,43 +344,6 @@
             </div>
           </article>
 
-          <article class="panel backup-panel tool-collapsible">
-            <div class="panel-heading compact">
-              <div>
-                <p class="step">个人数据</p>
-                <h2>把课表和习惯带到新设备</h2>
-              </div>
-            </div>
-            <p class="panel-note">
-              数据包包含个人课表、长期记忆、校历调整、提醒设置、
-              当前计划和习惯记录，不包含测试密码、登录凭证或任何
-              API 密钥。
-            </p>
-            <p class="panel-note backup-warning">
-              恢复时会合并长期记忆与校历调整，并用备份中的课表覆盖
-              当前课表。操作前建议先导出这台设备上的现有数据。
-            </p>
-            <div class="backup-actions">
-              <button id="profile-export" class="ghost">
-                导出我的数据备份
-              </button>
-              <label class="file-picker backup-picker">
-                <span>选择易程智策备份文件</span>
-                <input
-                  id="profile-import-file"
-                  type="file"
-                  accept=".json,application/json"
-                />
-              </label>
-              <button id="profile-restore" class="primary" hidden>
-                确认恢复到这台设备
-              </button>
-            </div>
-            <p id="profile-backup-state" class="storage-note">
-              当前公开测试版的云端数据可能随服务更新而重置；建议在
-              导入课表或积累个性化设置后保存一份备份。
-            </p>
-          </article>
         </aside>
 
         <section class="column response-column content-column">
@@ -436,7 +358,7 @@
           <article class="panel assistant-panel">
             <div class="panel-heading">
               <div class="assistant-identity">
-                <div class="assistant-avatar" aria-hidden="true">易</div>
+                <img class="assistant-avatar" src="/assets/yicheng-logo.png?v=20260821-1" alt="" aria-hidden="true" />
                 <div>
                   <p class="step">易程智策的回复</p>
                   <h2>我帮你把时间和路程一起想清楚</h2>
@@ -456,17 +378,19 @@
               <div>
                 <p class="step">日程总览</p>
                 <h2>一眼看清今天、这一周和整个月</h2>
-                <p class="schedule-caption">安排按时间顺序呈现，课程、任务、通勤和提醒各有颜色。</p>
+                <p class="schedule-caption">按日、周、月查看你的全部安排。</p>
               </div>
               <span id="schedule-state" class="campus-state">正在读取</span>
             </div>
             <div class="schedule-toolbar">
               <div class="schedule-tabs" role="tablist" aria-label="日程视图">
-                <button type="button" class="schedule-tab active" data-schedule-view="day" role="tab" aria-selected="true">今天</button>
-                <button type="button" class="schedule-tab" data-schedule-view="week" role="tab" aria-selected="false">本周</button>
-                <button type="button" class="schedule-tab" data-schedule-view="month" role="tab" aria-selected="false">本月</button>
+                <button type="button" class="schedule-tab active" data-schedule-view="day" role="tab" aria-selected="true">日</button>
+                <button type="button" class="schedule-tab" data-schedule-view="week" role="tab" aria-selected="false">周</button>
+                <button type="button" class="schedule-tab" data-schedule-view="month" role="tab" aria-selected="false">月</button>
               </div>
               <div class="schedule-date-actions">
+                <button id="schedule-add" type="button" class="date-chip">＋ 增加事件</button>
+                <button id="schedule-clear-day" type="button" class="date-chip schedule-clear-day" disabled>清空当日安排</button>
                 <button id="schedule-prev" type="button" class="icon-button" aria-label="上一个时间段">‹</button>
                 <button id="schedule-today" type="button" class="date-chip">回到今天</button>
                 <button id="schedule-next" type="button" class="icon-button" aria-label="下一个时间段">›</button>
@@ -474,9 +398,35 @@
             </div>
             <div id="schedule-period-label" class="schedule-period-label"></div>
             <section id="schedule-day-view" class="schedule-view-content" aria-label="今日时间轴"></section>
-            <section id="schedule-week-view" class="schedule-view-content" aria-label="本周安排" hidden></section>
-            <section id="schedule-month-view" class="schedule-view-content" aria-label="本月安排" hidden></section>
+            <section id="schedule-week-view" class="schedule-view-content" aria-label="周视图" hidden></section>
+            <section id="schedule-month-view" class="schedule-view-content" aria-label="月视图" hidden></section>
           </article>
+
+          <dialog id="schedule-editor" class="schedule-editor">
+            <form id="schedule-editor-form">
+              <div class="schedule-editor-heading">
+                <div><p class="step">手动日程</p><h2 id="schedule-editor-title">增加事件</h2></div>
+                <button id="schedule-editor-close" type="button" class="icon-button" aria-label="关闭">×</button>
+              </div>
+              <input id="schedule-editor-item-id" type="hidden" />
+              <input id="schedule-editor-original-start" type="hidden" />
+              <input id="schedule-editor-kind" type="hidden" value="task" />
+              <label>事件名称<input id="schedule-editor-name" required maxlength="160" placeholder="例如：小组讨论" /></label>
+              <div class="schedule-editor-grid">
+                <label>日期<input id="schedule-editor-date" type="date" required /></label>
+                <label>开始时间<input id="schedule-editor-start" type="time" required /></label>
+                <label>结束时间<input id="schedule-editor-end" type="time" required /></label>
+              </div>
+              <label>地点（选填）<input id="schedule-editor-location" maxlength="160" placeholder="例如：图书馆12层" /></label>
+              <p id="schedule-editor-state" class="panel-note"></p>
+              <div class="schedule-editor-actions">
+                <button id="schedule-editor-delete" type="button" class="danger" hidden>删除事件</button>
+                <span></span>
+                <button id="schedule-editor-cancel" type="button" class="ghost">取消</button>
+                <button id="schedule-editor-save" type="submit" class="primary">保存</button>
+              </div>
+            </form>
+          </dialog>
 
           <article class="panel agenda-panel">
             <div class="panel-heading">
@@ -498,7 +448,7 @@
             </div>
             <div id="agenda-metrics" class="agenda-metrics"></div>
             <div id="agenda-list" class="agenda-list muted">
-              正在汇总个人课表和已保存计划。
+              正在汇总杭助校园数据和当前计划。
             </div>
             <div id="agenda-reminders" class="agenda-reminders"></div>
             <div id="care-suggestions" class="care-suggestions"></div>
@@ -525,7 +475,7 @@
                   <span>分钟提醒</span>
                 </label>
                 <label>
-                  二课活动前
+                  活动前
                   <input id="reminder-activity" type="number" min="5" max="240" />
                   <span>分钟提醒</span>
                 </label>
@@ -599,24 +549,23 @@
                 信息不够时会先追问，不会擅自缩短任务。
               </p>
             </div>
-            <p class="weekly-demo-label">也可以先看三个复杂案例</p>
-            <div id="weekly-demo-buttons" class="weekly-demo-buttons">
-              正在读取复杂周场景…
-            </div>
             <div id="weekly-summary" class="weekly-summary muted">
-              选择一个案例，可查看阶段依赖、跨日分配与容量风险。
+              生成计划后，可查看阶段依赖、跨日分配与容量风险。
             </div>
             <div id="weekly-grid" class="weekly-grid"></div>
             <div id="weekly-risks" class="weekly-risks"></div>
           </article>
 
-          <section class="visual-grid">
+          <section class="visual-grid" hidden>
             <article class="panel plan-panel">
               <div class="panel-heading">
                 <div>
                   <p class="step">规划结果</p>
                   <h2 id="plan-title">日程时间轴</h2>
                 </div>
+                <button id="result-back-chat" type="button" class="ghost">
+                  ← 返回对话
+                </button>
               </div>
               <div id="result-request" class="result-request" hidden>
                 <div>
@@ -646,7 +595,7 @@
                   </div>
                   <div id="result-change-summary" class="result-change-summary" hidden></div>
                   <div id="timeline" class="timeline empty">
-                    正在加载默认规划，请稍候…
+                    生成计划后，这里会显示时间轴。
                   </div>
                   <p class="result-quick-actions-label">快速调整方案</p>
                   <nav id="result-quick-actions" class="result-quick-actions" aria-label="快速调整计划">
@@ -664,8 +613,19 @@
                     </button>
                   </nav>
                   <p id="result-action-status" class="result-action-status" hidden></p>
+                  <div id="result-candidate-actions" class="result-candidate-actions" hidden>
+                    <button type="button" class="ghost" data-candidate-choice="keep">保留原方案</button>
+                    <button type="button" class="primary" data-candidate-choice="adopt">采用调整方案</button>
+                  </div>
                 </section>
                 <aside id="result-details" class="result-details" hidden>
+                  <section id="result-reminder-card" class="result-detail-card result-reminder-card" hidden>
+                    <div class="result-detail-heading">
+                      <h3>贴心提醒</h3>
+                      <span>结合本次安排</span>
+                    </div>
+                    <div id="result-reminders" class="result-reminder-list"></div>
+                  </section>
                   <section class="result-detail-card">
                     <div class="result-detail-heading">
                       <h3>约束检查</h3>
@@ -740,13 +700,6 @@
       <span>易程智策 · 杭电个性化校园日程助手</span>
       <span>对话负责理解与修改，长期日程、提醒和校园规则负责陪伴执行</span>
     </footer>
-    <details id="debug-panel" class="debug-panel">
-      <summary>初期调试信息</summary>
-      <p>
-        这里仅用于开发阶段排查问题；正式展示时保持折叠即可。
-      </p>
-      <pre id="debug-content">尚无运行数据。</pre>
-    </details>
-    <script src="/app.js?v=20260804-14" defer></script>
+    <script src="/app.js?v=20260917-1" defer></script>
   </body>
 </html>

@@ -9,7 +9,6 @@ AGENTS.md
 .venv/
 .vscode/
 .idea/
-.vercel/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -20,8 +19,12 @@ runtime/*.db
 runtime/*.db-*
 runtime/*.sqlite
 runtime/*.sqlite-*
+runtime/pytest-*/
+runtime/codex_known_hosts
+runtime/gh/
+runtime/publish*.git/
 dist/
 build/
 tmp/
-.vercel
 .env*
+CLAUDE.md

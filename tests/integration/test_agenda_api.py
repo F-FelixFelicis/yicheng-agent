@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi.testclient import TestClient
 
 from tests.integration.test_api_demos import build_test_app
-
 
 CSV_CONTENT = """课程名称,星期,开始节次,结束节次,地点,周次
 高等数学,星期五,1,2,第六教学楼,1-16
@@ -66,21 +67,199 @@ def test_generated_plan_requires_explicit_agenda_publication(tmp_path):
             item["source"] == "plan" for item in before.json()["items"]
         )
 
-        profile = client.get(
-            "/api/v1/users/publish_user/profile",
-            params={"thread_id": "publish_thread"},
-        ).json()
-        profile["current_plan_published"] = True
+        context = {
+            "schema_version": "1.0",
+            "thread_id": "publish_thread",
+            "current_plan": generated.json()["plan"],
+            "current_plan_published": True,
+        }
         published = client.post(
             "/api/v1/users/publish_user/agenda/contextual",
             params={"start_date": "2026-07-25", "end_date": "2026-07-25"},
-            json=profile,
+            json=context,
         )
         assert published.status_code == 200, published.text
         assert any(
             item["title"] == "图书馆自习"
             for item in published.json()["items"]
         )
+
+
+def test_manual_agenda_item_can_be_added_edited_and_deleted(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        created = client.post(
+            "/api/v1/users/manual_user/agenda/items",
+            json={
+                "title": "小组讨论",
+                "start_at": "2026-07-24T14:00:00+08:00",
+                "end_at": "2026-07-24T15:00:00+08:00",
+                "location_name": "第六教学楼",
+                "kind": "meeting",
+            },
+        )
+        assert created.status_code == 201, created.text
+        item_id = created.json()["item"]["id"]
+        assert created.json()["item"]["source"] == "manual"
+        assert created.json()["item"]["locked"] is False
+
+        updated = client.put(
+            f"/api/v1/users/manual_user/agenda/items/{item_id}",
+            json={
+                "title": "项目讨论",
+                "start_at": "2026-07-24T15:30:00+08:00",
+                "end_at": "2026-07-24T16:30:00+08:00",
+                "location_name": "第六教学楼北416",
+                "kind": "meeting",
+                "original_start_at": "2026-07-24T14:00:00+08:00",
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["item"]["title"] == "项目讨论"
+        assert updated.json()["item"]["start_at"] == "2026-07-24T15:30:00+08:00"
+
+        agenda = client.get(
+            "/api/v1/users/manual_user/agenda",
+            params={"start_date": "2026-07-24", "end_date": "2026-07-24"},
+        )
+        assert [item["title"] for item in agenda.json()["items"]] == ["项目讨论"]
+
+        deleted = client.delete(
+            f"/api/v1/users/manual_user/agenda/items/{item_id}",
+            params={"original_start_at": "2026-07-24T15:30:00+08:00"},
+        )
+        assert deleted.status_code == 200, deleted.text
+        agenda = client.get(
+            "/api/v1/users/manual_user/agenda",
+            params={"start_date": "2026-07-24", "end_date": "2026-07-24"},
+        )
+        assert agenda.json()["items"] == []
+
+
+def test_plan_item_override_is_non_destructive_and_can_be_removed(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        assert client.post("/api/v1/demos/demo_01_normal/run").status_code == 200
+        agenda = client.get(
+            "/api/v1/users/demo_user/agenda",
+            params={"start_date": "2026-07-24", "end_date": "2026-07-24"},
+        ).json()
+        original = next(item for item in agenda["items"] if item["title"] == "跑步")
+
+        updated = client.put(
+            f"/api/v1/users/demo_user/agenda/items/{original['id']}",
+            json={
+                "title": "东操场跑步",
+                "start_at": "2026-07-24T17:00:00+08:00",
+                "end_at": "2026-07-24T17:40:00+08:00",
+                "location_name": "东操场",
+                "kind": "exercise",
+                "original_start_at": original["start_at"],
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        replacement = updated.json()["item"]
+        assert replacement["source"] == "manual"
+        assert replacement["notes"] == "手动调整自对话安排"
+
+        changed = client.get(
+            "/api/v1/users/demo_user/agenda",
+            params={"start_date": "2026-07-24", "end_date": "2026-07-24"},
+        ).json()["items"]
+        assert not any(item["id"] == original["id"] for item in changed)
+        assert any(item["title"] == "东操场跑步" for item in changed)
+
+        deleted = client.delete(
+            f"/api/v1/users/demo_user/agenda/items/{replacement['id']}",
+            params={"original_start_at": replacement["start_at"]},
+        )
+        assert deleted.status_code == 200, deleted.text
+        after = client.get(
+            "/api/v1/users/demo_user/agenda",
+            params={"start_date": "2026-07-24", "end_date": "2026-07-24"},
+        ).json()["items"]
+        assert not any(item["id"] == original["id"] for item in after)
+        assert not any(item["id"] == replacement["id"] for item in after)
+
+
+def test_course_items_are_locked_against_manual_edit_and_delete(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        imported = client.post(
+            "/api/v1/users/locked_course_user/timetable/import",
+            json={
+                "name": "我的课表",
+                "format": "csv",
+                "content": CSV_CONTENT,
+                "term_start": "2026-07-20",
+                "term_end": "2026-11-30",
+            },
+        )
+        assert imported.status_code == 201, imported.text
+        agenda = client.get(
+            "/api/v1/users/locked_course_user/agenda",
+            params={"start_date": "2026-07-24", "end_date": "2026-07-24"},
+        ).json()
+        course = next(item for item in agenda["items"] if item["source"] == "course")
+        payload = {
+            "title": course["title"],
+            "start_at": "2026-07-24T09:00:00+08:00",
+            "end_at": "2026-07-24T10:00:00+08:00",
+            "location_name": course["location_name"],
+            "kind": "course",
+            "original_start_at": course["start_at"],
+        }
+        updated = client.put(
+            f"/api/v1/users/locked_course_user/agenda/items/{course['id']}",
+            json=payload,
+        )
+        assert updated.status_code == 409, updated.text
+        assert updated.json()["error"]["code"] == "AGENDA_ITEM_LOCKED"
+
+        deleted = client.delete(
+            f"/api/v1/users/locked_course_user/agenda/items/{course['id']}",
+            params={"original_start_at": course["start_at"]},
+        )
+        assert deleted.status_code == 409, deleted.text
+        assert deleted.json()["error"]["code"] == "AGENDA_ITEM_LOCKED"
+
+
+def test_clear_day_removes_adjustable_plan_and_manual_items(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        assert client.post("/api/v1/demos/demo_01_normal/run").status_code == 200
+        created = client.post(
+            "/api/v1/users/demo_user/agenda/items",
+            json={
+                "title": "临时讨论",
+                "start_at": "2026-07-24T21:30:00+08:00",
+                "end_at": "2026-07-24T22:00:00+08:00",
+                "location_name": "线上",
+                "kind": "meeting",
+            },
+        )
+        assert created.status_code == 201, created.text
+        before = client.get(
+            "/api/v1/users/demo_user/agenda",
+            params={"start_date": "2026-07-24", "end_date": "2026-07-24"},
+        ).json()["items"]
+        adjustable = [
+            item for item in before if item["source"] not in {"course", "external"}
+        ]
+        assert {item["source"] for item in adjustable} >= {"plan", "manual"}
+
+        cleared = client.delete(
+            "/api/v1/users/demo_user/agenda/day",
+            params={"target_date": "2026-07-24"},
+        )
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json() == {
+            "status": "cleared",
+            "cleared_count": len(adjustable),
+            "preserved_count": 0,
+        }
+        after = client.get(
+            "/api/v1/users/demo_user/agenda",
+            params={"start_date": "2026-07-24", "end_date": "2026-07-24"},
+        )
+        assert after.status_code == 200, after.text
+        assert after.json()["items"] == []
 
 
 def test_imported_early_course_gets_wakeup_and_class_reminders(tmp_path):
@@ -133,7 +312,7 @@ def test_contextual_agenda_reminders_and_ical_hydrate_browser_snapshot(
     tmp_path,
 ):
     with TestClient(build_test_app(tmp_path)) as client:
-        assert client.post(
+        imported = client.post(
             "/api/v1/users/context_source/timetable/import",
             json={
                 "name": "浏览器快照课表",
@@ -142,8 +321,9 @@ def test_contextual_agenda_reminders_and_ical_hydrate_browser_snapshot(
                 "term_start": "2026-07-20",
                 "term_end": "2026-11-30",
             },
-        ).status_code == 201
-        assert client.post(
+        )
+        assert imported.status_code == 201
+        saved_memory = client.post(
             "/api/v1/users/context_source/memories",
             json={
                 "category": "habit",
@@ -152,7 +332,8 @@ def test_contextual_agenda_reminders_and_ical_hydrate_browser_snapshot(
                 "value": "23:00",
                 "enabled": True,
             },
-        ).status_code == 201
+        )
+        assert saved_memory.status_code == 201
         generated = client.post(
             "/api/v1/chat",
             json={
@@ -166,12 +347,35 @@ def test_contextual_agenda_reminders_and_ical_hydrate_browser_snapshot(
             },
         )
         assert generated.status_code == 200, generated.text
-        backup = client.get(
-            "/api/v1/users/context_source/profile",
-            params={"thread_id": "context_source_thread"},
-        ).json()
-        backup["current_plan_published"] = True
-        backup["thread_id"] = "context_target_thread"
+        imported_data = imported.json()
+        memory_data = saved_memory.json()
+        context = {
+            "schema_version": "1.0",
+            "thread_id": "context_target_thread",
+            "memories": [{
+                "category": memory_data["category"],
+                "key": memory_data["key"],
+                "label": memory_data["label"],
+                "value": memory_data["value"],
+                "enabled": memory_data["enabled"],
+            }],
+            "timetable": {
+                "name": imported_data["timetable"]["name"],
+                "term_start": imported_data["timetable"]["term_start"],
+                "term_end": imported_data["timetable"]["term_end"],
+                "enabled": imported_data["timetable"]["enabled"],
+                "entries": [{
+                    "course_name": item["course_name"],
+                    "weekday": item["weekday"],
+                    "start_period": item["start_period"],
+                    "end_period": item["end_period"],
+                    "location": item["location"],
+                    "weeks": item["weeks"],
+                } for item in imported_data["entries"]],
+            },
+            "current_plan": generated.json()["plan"],
+            "current_plan_published": True,
+        }
 
         agenda = client.post(
             "/api/v1/users/context_target/agenda/contextual",
@@ -179,7 +383,7 @@ def test_contextual_agenda_reminders_and_ical_hydrate_browser_snapshot(
                 "start_date": "2026-07-24",
                 "end_date": "2026-07-25",
             },
-            json=backup,
+            json=context,
         )
         assert agenda.status_code == 200, agenda.text
         payload = agenda.json()
@@ -199,7 +403,7 @@ def test_contextual_agenda_reminders_and_ical_hydrate_browser_snapshot(
                 "start_date": "2026-07-24",
                 "end_date": "2026-07-25",
             },
-            json=backup,
+            json=context,
         )
         assert repeated.status_code == 200, repeated.text
         assert len(repeated.json()["items"]) == len(payload["items"])
@@ -210,7 +414,7 @@ def test_contextual_agenda_reminders_and_ical_hydrate_browser_snapshot(
                 "now": "2026-07-24T22:30:00+08:00",
                 "window_min": 1,
             },
-            json=backup,
+            json=context,
         )
         assert due.status_code == 200, due.text
         assert any(
@@ -224,7 +428,7 @@ def test_contextual_agenda_reminders_and_ical_hydrate_browser_snapshot(
                 "start_date": "2026-07-24",
                 "end_date": "2026-07-25",
             },
-            json=backup,
+            json=context,
         )
         assert exported.status_code == 200, exported.text
         assert "text/calendar" in exported.headers["content-type"]
@@ -310,14 +514,33 @@ def test_heavy_learning_day_gets_optional_care_suggestion(tmp_path):
             },
         )
         assert response.status_code == 200, response.text
-        suggestions = response.json()["care_suggestions"]
+        payload = response.json()
+        study_items = [
+            item for item in payload["items"] if "自习" in item["title"]
+        ]
+        assert len(study_items) >= 3
+        durations = [
+            int(
+                (
+                    datetime.fromisoformat(item["end_at"])
+                    - datetime.fromisoformat(item["start_at"])
+                ).total_seconds()
+                // 60
+            )
+            for item in study_items
+        ]
+        assert sum(durations) == 420
+        assert all(duration >= 60 for duration in durations)
+
+        suggestions = payload["care_suggestions"]
         assert any(
             item["id"] == "balance_heavy_study"
             for item in suggestions
         )
-        assert any(
-            item["id"].startswith("meal_gap_")
-            for item in suggestions
+        # The scheduler already leaves the protected lunch window free, so a
+        # redundant "you missed a meal" suggestion must not be emitted.
+        assert not any(
+            item["id"].startswith("meal_gap_") for item in suggestions
         )
 
 
@@ -513,6 +736,68 @@ def test_conversational_addition_keeps_existing_daily_agenda(tmp_path):
         assert "开会" in titles
 
 
+def test_colloquial_addition_keeps_the_day_and_explicit_period_wins(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        memory = client.post(
+            "/api/v1/users/colloquial_user/memories",
+            json={
+                "category": "preference",
+                "key": "preferred_study_period",
+                "label": "偏好自习时段",
+                "value": "evening",
+                "enabled": True,
+            },
+        )
+        assert memory.status_code == 201, memory.text
+
+        first = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "colloquial_user",
+                "thread_id": "colloquial_thread",
+                "query": (
+                    "2026年7月26日14点到14点30分取快递，"
+                    "16点到16点30分跑步。"
+                ),
+                "mode": "offline",
+                "client_context": {
+                    "now": "2026-07-25T10:00:00+08:00"
+                },
+            },
+        )
+        assert first.status_code == 200, first.text
+
+        second = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "colloquial_user",
+                "thread_id": "colloquial_thread",
+                "query": "2026年7月26日早上加个自习安排。",
+                "mode": "offline",
+                "client_context": {
+                    "now": "2026-07-25T10:05:00+08:00"
+                },
+            },
+        )
+        assert second.status_code == 200, second.text
+        payload = second.json()
+        assert payload["previous_plan"] is not None
+
+        items = [
+            item
+            for item in payload["plan"]["items"]
+            if item["item_type"] != "travel"
+        ]
+        titles = {item["title"] for item in items}
+        assert any("快递" in title for title in titles)
+        assert any("跑步" in title for title in titles)
+
+        study = next(item for item in items if "自习" in item["title"])
+        assert study["start_at"].startswith("2026-07-26T")
+        assert int(study["start_at"][11:13]) < 12
+        assert int(study["end_at"][11:13]) <= 12
+
+
 def test_conversational_removal_keeps_unaffected_daily_agenda(tmp_path):
     with TestClient(build_test_app(tmp_path)) as client:
         first = client.post(
@@ -532,13 +817,18 @@ def test_conversational_removal_keeps_unaffected_daily_agenda(tmp_path):
         )
         assert first.status_code == 200, first.text
         assert first.json()["status"] == "completed"
+        original_items = {
+            item["task_id"]: (item["title"], item["start_at"], item["end_at"])
+            for item in first.json()["plan"]["items"]
+            if item["item_type"] == "task" and item["task_id"] != "run"
+        }
 
         second = client.post(
             "/api/v1/chat",
             json={
                 "user_id": "removal_user",
                 "thread_id": "removal_thread",
-                "query": "跑步不去了，其他安排保持不变。",
+                "query": "天气有点热，跑步改日，其他安排保持不变。",
                 "mode": "offline",
                 "client_context": {
                     "now": "2026-07-25T10:05:00+08:00"
@@ -554,6 +844,16 @@ def test_conversational_removal_keeps_unaffected_daily_agenda(tmp_path):
             and change["change_type"] == "removed"
             for change in payload["plan_diff"]
         )
+        remaining_items = {
+            item["task_id"]: (item["title"], item["start_at"], item["end_at"])
+            for item in payload["plan"]["items"]
+            if item["item_type"] == "task"
+        }
+        assert remaining_items == original_items
+        assert [
+            change for change in payload["plan_diff"]
+            if change["change_type"] != "removed"
+        ] == []
 
         agenda = client.get(
             "/api/v1/users/removal_user/agenda",
@@ -571,6 +871,12 @@ def test_conversational_removal_keeps_unaffected_daily_agenda(tmp_path):
         assert "图书馆自习" in titles
         assert any("快递" in title for title in titles)
         assert not any("跑步" in title for title in titles)
+        agenda_items = {
+            item["task_id"]: (item["title"], item["start_at"], item["end_at"])
+            for item in agenda.json()["items"]
+            if item["source"] == "plan" and item["kind"] != "travel"
+        }
+        assert agenda_items == original_items
 
 
 def test_conversational_clear_all_creates_an_explicit_empty_day(tmp_path):

@@ -3,11 +3,16 @@ from zoneinfo import ZoneInfo
 
 from app.nodes.respond import (
     _claims_peak_was_avoided,
+    _direct_calendar_answer,
+    _dormitory_return_reminder,
     _ensure_query_guardrails,
+    _ensure_requested_preference_disclosure,
+    _fact_source_label,
     _facts_answer,
     _plain_text_answer,
     _polished_answer_is_grounded,
     _success_answer,
+    _sun_run_reminder,
     _weather_reminder,
 )
 from app.schemas.common import DataSource, PlanStatus
@@ -79,6 +84,35 @@ def _tasks() -> list[Task]:
             duration_min=30,
         ),
     ]
+
+
+def test_requested_preference_disclosure_lists_only_applied_values():
+    answer = _ensure_requested_preference_disclosure(
+        "已完成安排。",
+        query="请说明实际采用了哪些长期偏好。",
+        plan=_plan(),
+        memories=[
+            {
+                "key": "preferred_study_period",
+                "value": "afternoon",
+                "enabled": True,
+            },
+            {
+                "key": "transport_mode",
+                "value": "walk",
+                "enabled": True,
+            },
+            {
+                "key": "activity_location",
+                "value": [{"activity": "跑步", "location": "东操场"}],
+                "enabled": True,
+            },
+        ],
+    )
+
+    assert "高效学习时段：下午" in answer
+    assert "常用出行方式：步行" in answer
+    assert "跑步地点：东操场" not in answer
 
 
 def test_peak_avoidance_claim_is_rejected_when_route_crosses_peak():
@@ -336,6 +370,85 @@ def test_hot_weather_reminder_matches_non_sport_task():
     assert "运动前" not in reminder
 
 
+def test_user_reported_heat_gets_caring_exercise_guidance():
+    plan = Plan(
+        id="hot_plan",
+        user_id="user",
+        thread_id="thread",
+        date=datetime(2026, 8, 21, tzinfo=TZ).date(),
+        status=PlanStatus.VALID,
+        items=[
+            PlanItem(
+                id="run_item",
+                task_id="run",
+                item_type="task",
+                title="跑步",
+                start_at=datetime(2026, 8, 21, 17, 15, tzinfo=TZ),
+                end_at=datetime(2026, 8, 21, 17, 45, tzinfo=TZ),
+                location_id="track",
+                source=DataSource.USER,
+            )
+        ],
+        created_at=datetime(2026, 8, 21, 13, 0, tzinfo=TZ),
+    )
+    reminder = _weather_reminder(
+        [
+            WeatherContext(
+                date=plan.date,
+                period="day",
+                condition="用户提醒天气较热",
+                source=DataSource.USER,
+            )
+        ],
+        query="天气有点热，想跑步",
+        plan=plan,
+    )
+
+    assert reminder is not None
+    assert "避开 11:00—17:00" in reminder
+    assert "补水" in reminder
+    assert "闷热或头晕" in reminder
+
+
+def test_late_friday_plan_proactively_explains_dormitory_return_time():
+    late_plan = Plan(
+        id="late_plan",
+        user_id="user",
+        thread_id="thread",
+        date=datetime(2026, 8, 21, tzinfo=TZ).date(),
+        status=PlanStatus.VALID,
+        items=[
+            PlanItem(
+                id="club_item",
+                task_id="club",
+                item_type="task",
+                title="社团活动",
+                start_at=datetime(2026, 8, 21, 19, 15, tzinfo=TZ),
+                end_at=datetime(2026, 8, 21, 21, 15, tzinfo=TZ),
+                source=DataSource.USER,
+            )
+        ],
+        created_at=datetime(2026, 8, 21, 13, 0, tzinfo=TZ),
+    )
+    reminder = _dormitory_return_reminder(
+        late_plan,
+        facts=[
+            RetrievedFact(
+                id="dormitory_access_and_lights",
+                content="周五宿舍门禁至24:00。",
+                source=DataSource.STRUCTURED,
+            )
+        ],
+        routes=[],
+    )
+
+    assert reminder is not None
+    assert "今晚宿舍 24:00 关门" in reminder
+    assert "先按 15 分钟预留返程" in reminder
+    assert "最晚 23:45 往宿舍走" in reminder
+    assert "时间还算充足" in reminder
+
+
 def test_weather_reminder_checks_night_forecast_not_only_first_period():
     target_date = datetime(2026, 7, 24, tzinfo=TZ).date()
     reminder = _weather_reminder(
@@ -361,7 +474,46 @@ def test_weather_reminder_checks_night_forecast_not_only_first_period():
     assert reminder is not None
     assert "夜间" in reminder
     assert "小雨" in reminder
-    assert "带把伞" in reminder
+    assert "记得带伞" in reminder
+    assert "不会动其他事项" in reminder
+
+
+def test_sun_run_reminder_explains_what_the_hours_mean():
+    plan = Plan(
+        id="run_plan",
+        user_id="user",
+        thread_id="thread",
+        date=datetime(2026, 8, 21, tzinfo=TZ).date(),
+        status=PlanStatus.VALID,
+        items=[
+            PlanItem(
+                id="run_item",
+                task_id="run",
+                item_type="task",
+                title="跑步",
+                start_at=datetime(2026, 8, 21, 18, 15, tzinfo=TZ),
+                end_at=datetime(2026, 8, 21, 18, 45, tzinfo=TZ),
+                location_id="track",
+                source=DataSource.USER,
+            )
+        ],
+        created_at=datetime(2026, 8, 21, 13, 0, tzinfo=TZ),
+    )
+    reminder = _sun_run_reminder(
+        plan,
+        facts=[
+            RetrievedFact(
+                id="sun_run_locations",
+                content="东操场07:00—21:00。",
+                source=DataSource.STRUCTURED,
+            )
+        ],
+    )
+
+    assert reminder is not None
+    assert "可计入成绩" in reminder
+    assert "不是场地全天开放时间" in reminder
+    assert "18:15—18:45" in reminder
 
 
 def test_custom_campus_without_rules_never_claims_opening_hours_checked():
@@ -468,6 +620,34 @@ def test_holiday_query_keeps_school_calendar_caveat():
     assert "教务通知" in answer
 
 
+def test_holiday_answer_is_complete_and_uses_official_source_label():
+    fact = RetrievedFact(
+        id="holiday_2026",
+        content=(
+            "- 国庆节：10月1日（星期四）至10月7日（星期三）放假调休，"
+            "共7天。9月20日（星期日）、10月10日（星期六）上班。"
+        ),
+        source=DataSource.RAG,
+        source_ref=(
+            "https://www.gov.cn/zhengce/content/202511/content_7047090.htm"
+        ),
+        metadata={"title": "第七章 毕业设计（论文）答辩"},
+    )
+
+    answer = _direct_calendar_answer(
+        "2026年国庆节什么时候放假？",
+        [fact],
+    )
+
+    assert answer is not None
+    assert "10月1日" in answer
+    assert "10月7日" in answer
+    assert "10月10日" in answer
+    assert "国务院办公厅" in answer
+    assert "毕业设计" not in answer
+    assert "毕业设计" not in _fact_source_label(fact)
+
+
 def test_fallback_knowledge_answer_cites_handbook_page_and_section():
     answer = _facts_answer(
         [
@@ -488,3 +668,45 @@ def test_fallback_knowledge_answer_cites_handbook_page_and_section():
 
     assert "第118页" in answer
     assert "学生申诉处理办法" in answer
+
+
+def test_replan_that_changed_nothing_does_not_claim_an_adjustment():
+    """A follow-up that moved nothing must say so before showing the day.
+
+    Announcing "只调整受影响的部分 … 可以按这份安排执行" in front of an
+    untouched day is how an unapplied edit used to look identical to a
+    successful one, with the real reason trailing as a footnote.
+    """
+    answer = _success_answer(
+        _plan(),
+        [],
+        intent="replan",
+        query="那个改一下",
+        facts=[],
+        weather=[],
+        congestion_windows=[],
+        plan_unchanged=True,
+        clarifications=["“那个”指代不明确，无法确定你想修改哪一项。"],
+    )
+
+    assert "先说清楚：这次没有改动你的日程" in answer
+    assert "指代不明确" in answer
+    assert "这一天没有被改动" in answer
+    assert "可以按这份安排执行" not in answer
+    assert "这次只调整受影响的部分" not in answer
+
+
+def test_replan_that_did_change_still_reads_as_an_adjustment():
+    answer = _success_answer(
+        _plan(),
+        [],
+        intent="replan",
+        query="把自习挪到下午三点",
+        facts=[],
+        weather=[],
+        congestion_windows=[],
+        plan_unchanged=False,
+    )
+
+    assert "这次只调整受影响的部分" in answer
+    assert "先说清楚：这次没有改动你的日程" not in answer

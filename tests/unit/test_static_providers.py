@@ -13,8 +13,17 @@ DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 def test_location_alias_resolution():
     repository = LocationRepository(DATA_DIR / "locations.json")
     assert repository.resolve("六教").id == "teaching_building_6"
+    assert repository.resolve("第6教研楼北304").id == "teaching_building_6"
+    assert repository.resolve("西北田径场").id == "northwest_track"
     assert repository.resolve(" 菜鸟驿站 ").id == "parcel_station"
     assert repository.resolve("不存在的地点") is None
+
+
+def test_short_generic_alias_does_not_capture_named_library_room():
+    repository = LocationRepository(DATA_DIR / "locations.json")
+
+    assert repository.resolve("芯灵驿站（十二楼）") is None
+    assert repository.resolve("驿站").id == "parcel_station"
 
 
 def test_location_aliases_are_isolated_by_campus():
@@ -36,10 +45,7 @@ def test_location_aliases_are_isolated_by_campus():
     )
 
     assert other_library.id != "library"
-    assert (
-        repository.resolve("图书馆", campus_id="hdu_xiasha").id
-        == "library"
-    )
+    assert repository.resolve("图书馆", campus_id="hdu_xiasha").id == "library"
     assert (
         repository.resolve(
             "图书馆",
@@ -47,10 +53,7 @@ def test_location_aliases_are_isolated_by_campus():
         ).id
         == other_library.id
     )
-    assert (
-        repository.get("library", campus_id="other_university")
-        is None
-    )
+    assert repository.get("library", campus_id="other_university") is None
 
 
 @pytest.mark.asyncio

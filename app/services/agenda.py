@@ -6,6 +6,8 @@ from zoneinfo import ZoneInfo
 
 from app.providers.location_repository import LocationRepository
 from app.repositories.academic_calendar import AcademicCalendarRepository
+from app.repositories.agenda_edits import AgendaEditRepository
+from app.repositories.external_agenda import ExternalAgendaRepository
 from app.repositories.memories import MemoryRepository
 from app.repositories.plans import PlanRepository
 from app.repositories.timetables import TimetableRepository
@@ -26,6 +28,8 @@ class AgendaService:
         *,
         plans: PlanRepository,
         timetables: TimetableRepository,
+        external_agenda: ExternalAgendaRepository,
+        agenda_edits: AgendaEditRepository,
         academic_calendar: AcademicCalendarRepository,
         memories: MemoryRepository,
         locations: LocationRepository,
@@ -34,6 +38,8 @@ class AgendaService:
     ) -> None:
         self.plans = plans
         self.timetables = timetables
+        self.external_agenda = external_agenda
+        self.agenda_edits = agenda_edits
         self.academic_calendar = academic_calendar
         self.memories = memories
         self.locations = locations
@@ -57,6 +63,11 @@ class AgendaService:
             start_date=start_date,
             end_date=end_date,
         )
+        external_items = self.external_agenda.list_range(
+            user_id=user_id,
+            start_date=start_date,
+            end_date=end_date,
+        )
         plan_items = self._plan_items(
             user_id=user_id,
             start_date=start_date,
@@ -65,14 +76,59 @@ class AgendaService:
                 self._course_identity(item) for item in course_items
             },
         )
+        plan_items = [
+            item
+            for item in plan_items
+            if not any(
+                item.start_at < authoritative.end_at
+                and item.end_at > authoritative.start_at
+                for authoritative in external_items
+            )
+        ]
+        suppressed_ids, edited_items = self.agenda_edits.list_state(
+            user_id=user_id,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        base_items = [
+            item
+            for item in [*course_items, *external_items, *plan_items]
+            if item.id not in suppressed_ids
+        ]
         return sorted(
-            [*course_items, *plan_items],
+            [*base_items, *edited_items],
             key=lambda item: (
                 item.start_at,
                 item.end_at,
                 item.source,
                 item.title,
             ),
+        )
+
+    def find_item(
+        self,
+        *,
+        user_id: str,
+        item_id: str,
+        reference_at: datetime,
+    ) -> AgendaItem | None:
+        manual = self.agenda_edits.get(user_id=user_id, item_id=item_id)
+        if manual is not None:
+            return manual
+        target_date = reference_at.astimezone(
+            ZoneInfo(self.timezone_name)
+        ).date()
+        return next(
+            (
+                item
+                for item in self.list_items(
+                    user_id=user_id,
+                    start_date=target_date,
+                    end_date=target_date,
+                )
+                if item.id == item_id
+            ),
+            None,
         )
 
     def _course_items(
@@ -140,9 +196,22 @@ class AgendaService:
         )
         for plan in plans:
             for item in plan.items:
-                if (
-                    item.task_id
-                    and item.task_id.startswith("timetable_")
+                # Meal windows protect time inside the planner, but users do
+                # not need a synthetic lunch/dinner event in their agenda.
+                if item.item_type == "meal":
+                    continue
+                # Courses reach the planner as fixed tasks so nothing gets
+                # scheduled on top of them, but the agenda already lists them
+                # from the timetable. Every prefix a course task can carry has
+                # to be skipped here or the day shows the class twice — once
+                # locked, once editable.
+                if item.task_id and item.task_id.startswith(
+                    (
+                        "timetable_",
+                        "external_",
+                        "hduhelp_course_",
+                        "client_course_",
+                    )
                 ):
                     continue
                 location = (
@@ -156,24 +225,27 @@ class AgendaService:
                     title=item.title,
                     start_at=item.start_at,
                     end_at=item.end_at,
-                    location_name=location.name if location else None,
+                    location_name=(
+                        item.location_raw
+                        or (location.name if location else None)
+                    ),
                     source="plan",
                     kind=self.classify(
                         title=item.title,
                         item_type=item.item_type,
                     ),
-                    locked=(
-                        item.reason == "固定或用户锁定任务"
-                    ),
+                    locked=item.locked,
                     plan_id=plan.id,
                     task_id=item.task_id,
                     notes=item.reason,
                 )
-                if (
-                    agenda_item.kind == "course"
-                    and self._course_identity(agenda_item)
-                    in imported_course_keys
-                ):
+                # Not gated on kind: `classify` reads the title, and a real
+                # course name ("大学物理B2") contains none of the words it
+                # looks for, so keying this on kind == "course" let every
+                # genuinely-named class through. Matching title, exact start,
+                # exact end and place is already specific enough to mean the
+                # planner is echoing the imported class.
+                if self._course_identity(agenda_item) in imported_course_keys:
                     continue
                 result.append(agenda_item)
         return result
@@ -368,8 +440,10 @@ class AgendaService:
                 default=None,
             )
             body_parts = [
-                f"你平时希望在 {bedtime:%H:%M} 左右休息，"
-                "可以开始收尾、洗漱，给大脑一点慢下来的时间。"
+                (
+                    f"你平时希望在 {bedtime:%H:%M} 左右休息，"
+                    "可以开始收尾、洗漱，给大脑一点慢下来的时间。"
+                )
             ]
             if last_evening_item:
                 body_parts.append(
@@ -443,15 +517,7 @@ class AgendaService:
         return {
             "course": "快到上课时间了",
             "meeting": "别忘了接下来的会议",
-            "activity": (
-                "二课报名任务即将开始"
-                if "报名" in item.title
-                else (
-                    "二课活动即将开始"
-                    if any(word in item.title for word in ("二课", "第二课堂"))
-                    else "活动即将开始"
-                )
-            ),
+            "activity": "活动即将开始",
             "study": "准备进入专注时段",
             "exercise": "给身体留出的时间要到了",
             "meal": "记得按时吃饭",

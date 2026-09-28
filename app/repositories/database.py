@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
-
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -16,6 +15,22 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_accounts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    username TEXT NOT NULL,
+    username_normalized TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    password_salt TEXT NOT NULL,
+    disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),
+    last_login_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_accounts_username
+ON app_accounts(username_normalized);
 
 CREATE TABLE IF NOT EXISTS user_preferences (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -40,6 +55,76 @@ CREATE TABLE IF NOT EXISTS user_memories (
 
 CREATE INDEX IF NOT EXISTS idx_user_memories_user_enabled
 ON user_memories(user_id, enabled);
+
+CREATE TABLE IF NOT EXISTS external_account_connections (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    external_user_id TEXT NOT NULL,
+    display_name TEXT,
+    credential_ciphertext TEXT NOT NULL,
+    terms_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'error', 'revoked')),
+    last_synced_at TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(user_id, provider)
+);
+
+CREATE INDEX IF NOT EXISTS idx_external_connections_provider
+ON external_account_connections(provider, external_user_id);
+
+CREATE TABLE IF NOT EXISTS external_agenda_items (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    source_kind TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    location_name TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    synced_at TEXT NOT NULL,
+    UNIQUE(user_id, provider, source_kind, external_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_external_agenda_user_time
+ON external_agenda_items(user_id, start_at, end_at);
+
+CREATE TABLE IF NOT EXISTS agenda_item_edits (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    target_item_id TEXT,
+    title TEXT NOT NULL,
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    location_name TEXT,
+    kind TEXT NOT NULL DEFAULT 'task',
+    deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(user_id, target_item_id),
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_agenda_item_edits_user_time
+ON agenda_item_edits(user_id, start_at, end_at);
+
+CREATE TABLE IF NOT EXISTS external_data_snapshots (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    source_kind TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    item_count INTEGER NOT NULL DEFAULT 0,
+    synced_at TEXT NOT NULL,
+    PRIMARY KEY(user_id, provider, source_kind)
+);
+
+CREATE INDEX IF NOT EXISTS idx_external_data_user_provider
+ON external_data_snapshots(user_id, provider);
 
 CREATE TABLE IF NOT EXISTS timetables (
     id TEXT PRIMARY KEY,
@@ -91,9 +176,15 @@ CREATE TABLE IF NOT EXISTS threads (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT,
+    parent_thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL,
+    forked_from_message_id TEXT,
+    deleted_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_threads_user_updated
+ON threads(user_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY,
@@ -117,6 +208,7 @@ CREATE TABLE IF NOT EXISTS plans (
     plan_json TEXT NOT NULL,
     metrics_json TEXT NOT NULL,
     agenda_published INTEGER NOT NULL DEFAULT 0 CHECK (agenda_published IN (0, 1)),
+    source_message_id TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -313,8 +405,7 @@ class Database:
         try:
             connection.executescript(SCHEMA_SQL)
             columns = {
-                row["name"]
-                for row in connection.execute("PRAGMA table_info(plans)")
+                row["name"] for row in connection.execute("PRAGMA table_info(plans)")
             }
             if "agenda_published" not in columns:
                 connection.execute(
@@ -322,9 +413,29 @@ class Database:
                     "INTEGER NOT NULL DEFAULT 0 "
                     "CHECK (agenda_published IN (0, 1))"
                 )
+                connection.execute("UPDATE plans SET agenda_published = 1")
+            if "source_message_id" not in columns:
                 connection.execute(
-                    "UPDATE plans SET agenda_published = 1"
+                    "ALTER TABLE plans ADD COLUMN source_message_id TEXT"
                 )
+            thread_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(threads)")
+            }
+            if "parent_thread_id" not in thread_columns:
+                connection.execute(
+                    "ALTER TABLE threads ADD COLUMN parent_thread_id TEXT "
+                    "REFERENCES threads(id) ON DELETE SET NULL"
+                )
+            if "forked_from_message_id" not in thread_columns:
+                connection.execute(
+                    "ALTER TABLE threads ADD COLUMN forked_from_message_id TEXT"
+                )
+            if "deleted_at" not in thread_columns:
+                connection.execute("ALTER TABLE threads ADD COLUMN deleted_at TEXT")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_threads_parent "
+                "ON threads(parent_thread_id)"
+            )
         finally:
             connection.close()
 

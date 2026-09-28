@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime
 import json
+from datetime import datetime
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -50,13 +50,40 @@ class MisleadingKnowledgeLLM:
         )
 
 
+class LocationRestoringLLM:
+    configured = True
+
+    def __init__(self, parser):
+        self.parser = parser
+
+    async def parse_requirement(self, *, query, now_iso, **_kwargs):
+        result = self.parser.parse(
+            query=query,
+            now=datetime.fromisoformat(now_iso),
+        )
+        tasks = [
+            task.model_copy(
+                update={
+                    "title": "图书馆自习",
+                    "location_raw": "图书馆六层",
+                    "excluded_locations": [],
+                }
+            )
+            if task.id == "study"
+            else task
+            for task in result.tasks
+        ]
+        return result.model_copy(update={"tasks": tasks})
+
+
 def test_health_and_demo_catalog(tmp_path):
     with TestClient(build_test_app(tmp_path)) as client:
         home = client.get("/")
         assert home.status_code == 200
-        assert '<option value="auto">智能联网</option>' in home.text
-        assert '<option value="live">强制实时</option>' in home.text
-        assert 'option value="offline"' not in home.text
+        assert 'id="mode"' not in home.text
+        assert "智能联网" not in home.text
+        assert "强制实时" not in home.text
+        assert "初期调试信息" not in home.text
 
         health = client.get("/api/v1/health")
         assert health.status_code == 200
@@ -119,7 +146,7 @@ def test_second_course_demo_keeps_registration_deadline_and_activity_time(
             if item["agenda_item_id"] == second_course_item["id"]
         )
         assert activity_reminder["notify_at"] == "2026-07-24T18:30:00+08:00"
-        assert activity_reminder["title"] == "二课活动即将开始"
+        assert activity_reminder["title"] == "活动即将开始"
         registration_item = next(
             item
             for item in agenda_payload["items"]
@@ -133,7 +160,7 @@ def test_second_course_demo_keeps_registration_deadline_and_activity_time(
         assert registration_reminder["notify_at"] == (
             "2026-07-24T16:20:00+08:00"
         )
-        assert registration_reminder["title"] == "二课报名任务即将开始"
+        assert registration_reminder["title"] == "活动即将开始"
 
 
 def test_normal_demo_has_exact_timeline_and_evidence(tmp_path):
@@ -206,6 +233,61 @@ def test_client_time_is_normalized_to_campus_timezone(tmp_path):
         )
         assert payload["time_context"]["target_date"] == "2026-07-25"
         assert payload["time_context"]["weekday"] == "星期六"
+
+
+def test_rejected_study_location_is_absent_from_plan_and_answer(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        response = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "location_exclusion_user",
+                "thread_id": "location_exclusion_thread",
+                "query": "2026年8月25日下午自习90分钟，不要去图书馆。",
+                "mode": "offline",
+                "publish_to_agenda": False,
+                "preview_only": True,
+                "client_context": {
+                    "now": "2026-08-24T15:35:00+08:00"
+                },
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        study = task_items(payload)["study"]
+        assert study["title"] == "自习"
+        assert study["location_id"] is None
+        assert study["location_raw"] is None
+        assert "图书馆" not in payload["answer"]
+
+
+def test_live_model_cannot_restore_rejected_location_in_title_or_plan(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        client.app.state.container.llm = LocationRestoringLLM(
+            client.app.state.container.parser
+        )
+        response = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "live_location_exclusion_user",
+                "thread_id": "live_location_exclusion_thread",
+                "query": "2026年8月25日下午自习90分钟，不要去图书馆。",
+                "mode": "live",
+                "publish_to_agenda": False,
+                "preview_only": True,
+                "client_context": {
+                    "now": "2026-08-24T15:35:00+08:00"
+                },
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        study = task_items(payload)["study"]
+        assert study["title"] == "自习"
+        assert study["location_id"] is None
+        assert study["location_raw"] is None
+        assert "图书馆" not in payload["answer"]
 
 
 def test_requirement_change_uses_current_plan_and_returns_diff(tmp_path):
@@ -459,6 +541,56 @@ def test_quick_objectives_reduce_travel_and_waiting(tmp_path):
     assert idle_minutes(waiting_after) < idle_minutes(waiting_before)
 
 
+def test_all_quick_adjustments_preserve_fixed_course_times(tmp_path):
+    instructions = (
+        "在保留所有任务、时长、截止时间和硬约束的前提下，生成另一种可行方案。",
+        "在不遗漏任务的前提下，优先优化通勤时间，并尽量避开拥堵时段。",
+        "保留任务时长和截止时间，尽量减少行程中的等待时间。",
+        "尝试调整任务顺序，并说明这样调整的原因。",
+    )
+    with TestClient(build_test_app(tmp_path)) as client:
+        for index, instruction in enumerate(instructions):
+            demo = client.post("/api/v1/demos/demo_01_normal/run")
+            assert demo.status_code == 200, demo.text
+            previous_plan = demo.json()["plan"]
+            user_id = f"fixed_quick_{index}"
+            previous_plan["user_id"] = user_id
+            previous_plan["thread_id"] = f"{user_id}_thread"
+            fixed = next(
+                item
+                for item in previous_plan["items"]
+                if item["item_type"] == "task"
+            )
+            fixed["locked"] = True
+            fixed["reason"] = "固定或用户锁定任务"
+
+            response = client.post(
+                "/api/v1/chat",
+                json={
+                    "user_id": user_id,
+                    "thread_id": f"{user_id}_thread",
+                    "query": (
+                        "今天下午要完成原计划。\n"
+                        f"调整要求：{instruction}"
+                    ),
+                    "mode": "offline",
+                    "client_context": {
+                        "now": "2026-07-24T13:00:00+08:00",
+                        "previous_plan": previous_plan,
+                    },
+                },
+            )
+            assert response.status_code == 200, response.text
+            current = next(
+                item
+                for item in response.json()["plan"]["items"]
+                if item.get("task_id") == fixed["task_id"]
+            )
+            assert current["start_at"] == fixed["start_at"]
+            assert current["end_at"] == fixed["end_at"]
+            assert current["locked"] is True
+
+
 def test_invalid_request_has_stable_error_shape(tmp_path):
     with TestClient(build_test_app(tmp_path)) as client:
         response = client.post(
@@ -694,7 +826,7 @@ def test_student_handbook_questions_keep_the_direct_rule_in_answer(tmp_path):
             assert response.status_code == 200, response.text
             payload = response.json()
             assert payload["status"] == "completed", (
-                f"{case['query']=}; answer={payload['answer']}"
+                f"{query=}; answer={payload['answer']}"
             )
             assert payload["plan"] is None
             for expected in expected_markers:
@@ -970,7 +1102,38 @@ def test_explicit_user_weather_is_a_hard_constraint_on_first_plan(tmp_path):
         )
 
 
-def test_llm_failure_falls_back_to_local_parser(tmp_path):
+def test_hot_evening_plan_uses_weather_buffers_and_dormitory_rule(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        response = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "hot_evening_user",
+                "thread_id": "hot_evening_thread",
+                "query": (
+                    "今天14点以后自习1小时，然后去东操场跑步30分钟，"
+                    "天气有点热，请看着安排；18点吃晚饭45分钟，"
+                    "19点15分到21点15分参加社团活动。"
+                ),
+                "mode": "offline",
+                "client_context": {
+                    "now": "2026-08-21T13:00:00+08:00"
+                },
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["plan"] is not None, payload["answer"]
+        tasks = task_items(payload)
+        run = tasks["run"]
+        assert run["start_at"] >= "2026-08-21T17:00:00+08:00"
+        assert payload["plan"]["metrics"]["buffer_minutes"] >= 15
+        assert "补水" in payload["answer"]
+        assert "今晚宿舍 24:00 关门" in payload["answer"]
+        assert "23:45" in payload["answer"]
+
+
+def test_llm_failure_is_reported_without_local_guessing(tmp_path):
     with TestClient(build_test_app(tmp_path)) as client:
         client.app.state.container.llm = FailingLLM()
         response = client.post(
@@ -988,13 +1151,9 @@ def test_llm_failure_falls_back_to_local_parser(tmp_path):
             },
         )
 
-        assert response.status_code == 200, response.text
+        assert response.status_code == 503, response.text
         payload = response.json()
-        assert payload["status"] == "completed"
-        assert payload["plan"]["status"] == "valid"
-        assert "LLM_DEGRADED" in {
-            warning["code"] for warning in payload["warnings"]
-        }
+        assert payload["error"]["code"] == "LLM_PROVIDER_ERROR"
 
 
 def test_infeasible_plan_keeps_every_requested_task_visible(tmp_path):
@@ -1019,7 +1178,7 @@ def test_infeasible_plan_keeps_every_requested_task_visible(tmp_path):
         payload = response.json()
         assert payload["status"] == "partial"
         assert payload["plan"]["status"] == "infeasible"
-        assert payload["current_plan_saved"] is False
+        assert payload["current_plan_saved"] is True
         assert "没有替你删掉" in payload["answer"]
         assert "取快递" in payload["answer"]
         assert "跑步" in payload["answer"]
@@ -1032,20 +1191,89 @@ def test_infeasible_plan_keeps_every_requested_task_visible(tmp_path):
             for item in payload["task_statuses"]
         }
         assert set(statuses) == {"study", "parcel", "run"}
-        assert statuses["study"]["status"] == "scheduled"
-        assert statuses["parcel"]["status"] == "needs_adjustment"
-        assert statuses["run"]["status"] == "needs_adjustment"
-        assert "未能安排" in statuses["parcel"]["message"]
-        assert "未能安排" in statuses["run"]["message"]
+        # The student explicitly asked for two hours.  Keep that promise
+        # visible as unscheduled instead of silently publishing a 45-minute
+        # substitute; the shorter version remains an opt-in suggestion below.
+        assert statuses["study"]["status"] == "needs_adjustment"
+        assert "未能安排" in statuses["study"]["message"]
+        assert statuses["parcel"]["status"] == "scheduled"
+        assert statuses["run"]["status"] == "scheduled"
+        assert not any(
+            item.get("task_id") == "study"
+            for item in payload["plan"]["items"]
+        )
 
         actions = payload["suggested_actions"]
         assert [action["id"] for action in actions] == [
             "option_1",
             "option_2",
+            "option_3",
+            "option_4",
         ]
         assert "自习45分钟" in actions[0]["query"]
         assert "18:00前结束" in actions[0]["query"]
         assert "19:15前结束" in actions[1]["query"]
+        assert actions[2]["label"] == "改到下一天"
+        assert "2026-07-25" in actions[2]["query"]
+        assert actions[3]["label"].startswith("这次不排")
+
+
+def test_visible_client_plan_beats_a_different_thread_draft_for_edits(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        visible = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "visible_plan_user",
+                "thread_id": "visible_plan_thread",
+                "query": (
+                    "2026年7月28日14点自习1小时，15点30取快递，"
+                    "18点跑步30分钟，19点和导师碰头2小时。"
+                ),
+                "mode": "offline",
+                "client_context": {"now": "2026-07-25T10:00:00+08:00"},
+            },
+        )
+        assert visible.status_code == 200, visible.text
+        visible_plan = visible.json()["plan"]
+
+        unrelated = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "visible_plan_user",
+                "thread_id": "visible_plan_thread",
+                "query": (
+                    "2026年7月29日14点自习1小时，19点参加社团活动2小时。"
+                ),
+                "mode": "offline",
+                "client_context": {"now": "2026-07-25T10:02:00+08:00"},
+            },
+        )
+        assert unrelated.status_code == 200, unrelated.text
+
+        edited = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "visible_plan_user",
+                "thread_id": "visible_plan_thread",
+                "query": "天气有点热，跑步改日，其他活动和时间不动。",
+                "mode": "offline",
+                "client_context": {
+                    "now": "2026-07-25T10:05:00+08:00",
+                    "previous_plan": visible_plan,
+                },
+            },
+        )
+        assert edited.status_code == 200, edited.text
+        payload = edited.json()
+        assert payload["previous_plan"]["id"] == visible_plan["id"]
+        titles = {
+            item["title"]
+            for item in payload["plan"]["items"]
+            if item["item_type"] == "task"
+        }
+        assert any("导师" in title for title in titles)
+        assert not any("社团" in title for title in titles)
+        assert not any("跑步" in title for title in titles)
 
 
 def test_suggested_action_query_generates_complete_plan(tmp_path):
@@ -1122,7 +1350,11 @@ def test_late_plan_is_caring_and_never_shrinks_study_to_token_block(
         assert "不会擅自牺牲你明确要求的任务时长" in payload["answer"]
 
         actions = payload["suggested_actions"]
-        assert [action["id"] for action in actions] == ["option_2"]
+        assert [action["id"] for action in actions] == [
+            "option_2",
+            "option_3",
+            "option_4",
+        ]
         assert actions[0]["label"] == "保留完整安排"
         assert "图书馆自习120分钟" in actions[0]["query"]
         assert "自习20分钟" not in actions[0]["query"]
@@ -1474,7 +1706,7 @@ def test_saved_walking_pace_personalizes_travel_time(tmp_path):
     assert slow["end_at"] > normal["end_at"]
 
 
-def test_saved_preferred_place_applies_when_request_has_no_place(tmp_path):
+def test_legacy_generic_place_does_not_apply_without_activity_mapping(tmp_path):
     with TestClient(build_test_app(tmp_path)) as client:
         response = client.post(
             "/api/v1/chat",
@@ -1504,7 +1736,41 @@ def test_saved_preferred_place_applies_when_request_has_no_place(tmp_path):
         for item in task_items(response.json()).values()
         if "自习" in item["title"]
     )
-    assert study["location_id"] == "teaching_building_6"
+    assert study["location_id"] != "teaching_building_6"
+
+
+def test_activity_place_mapping_applies_to_matching_task(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        response = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "activity_place_user",
+                "thread_id": "activity_place_thread",
+                "query": "今天14点后准备二课报告30分钟。",
+                "mode": "offline",
+                "client_context": {
+                    "now": "2026-07-24T13:00:00+08:00",
+                    "memories": [
+                        {
+                            "category": "preference",
+                            "key": "activity_location",
+                            "label": "事情对应地点",
+                            "value": [
+                                {
+                                    "activity": "参加第二课堂活动",
+                                    "location": "第十教学楼408",
+                                }
+                            ],
+                            "enabled": True,
+                        }
+                    ],
+                },
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    meeting = next(iter(task_items(response.json()).values()))
+    assert meeting["location_raw"] == "第十教学楼408"
 
 
 def test_saved_study_place_applies_to_daily_plan(tmp_path):
@@ -1538,6 +1804,28 @@ def test_saved_study_place_applies_to_daily_plan(tmp_path):
         if "自习" in item["title"]
     )
     assert study["location_id"] == "library_floor_6_12"
+
+
+def test_study_without_a_place_defaults_to_the_library(tmp_path):
+    with TestClient(build_test_app(tmp_path)) as client:
+        response = client.post(
+            "/api/v1/chat",
+            json={
+                "user_id": "default_study_place_user",
+                "thread_id": "default_study_place_thread",
+                "query": "今天14点后自习1小时。",
+                "mode": "offline",
+                "client_context": {"now": "2026-07-24T13:00:00+08:00"},
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    study = next(
+        item
+        for item in task_items(response.json()).values()
+        if "自习" in item["title"]
+    )
+    assert study["location_id"] == "library"
 
 
 def test_saved_study_period_is_soft_daily_preference(tmp_path):
@@ -1578,7 +1866,7 @@ def test_saved_study_period_is_soft_daily_preference(tmp_path):
     assert datetime.fromisoformat(deadline_override["end_at"]).hour <= 17
 
 
-def test_avoid_tight_schedule_memory_can_be_disabled(tmp_path):
+def test_schedule_pace_memory_controls_buffer(tmp_path):
     def buffer_after_travel(client, user_id, memory_value):
         response = client.post(
             "/api/v1/chat",
@@ -1595,8 +1883,8 @@ def test_avoid_tight_schedule_memory_can_be_disabled(tmp_path):
                     "memories": [
                         {
                             "category": "preference",
-                            "key": "avoid_tight_schedule",
-                            "label": "避免行程太紧",
+                            "key": "schedule_pace",
+                            "label": "日程节奏",
                             "value": memory_value,
                             "enabled": True,
                         }
@@ -1622,11 +1910,11 @@ def test_avoid_tight_schedule_memory_can_be_disabled(tmp_path):
         )
 
     with TestClient(build_test_app(tmp_path)) as client:
-        relaxed = buffer_after_travel(client, "relaxed_user", False)
-        buffered = buffer_after_travel(client, "buffered_user", True)
+        compact = buffer_after_travel(client, "compact_user", "compact")
+        relaxed = buffer_after_travel(client, "relaxed_user", "relaxed")
 
-    assert relaxed == 0
-    assert buffered >= 10
+    assert compact == 0
+    assert relaxed >= 15
 
 
 def test_browser_timetable_snapshot_is_a_fixed_constraint(tmp_path):

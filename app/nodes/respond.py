@@ -9,12 +9,18 @@ from app.schemas.common import DataSource, Issue, IssueSeverity
 from app.schemas.context import RetrievedFact, TravelEstimate, WeatherContext
 from app.schemas.plan import Plan
 from app.schemas.task import Task
+from app.services.plan_diff import compare_plans
 from app.state import CampusAgentState
 
 
 def make_respond_node(container: AppContainer):
     async def respond(state: CampusAgentState) -> dict:
-        if state.get("clarifications"):
+        # A question about one task is not a reason to withhold the day the
+        # student already had. On a fresh request there is nothing to keep,
+        # so the question stands on its own.
+        if state.get("clarifications") and not (
+            state.get("candidate_plan") and state.get("old_plan")
+        ):
             answer = _clarification_answer(
                 query=state.get("query", ""),
                 clarifications=state["clarifications"],
@@ -44,6 +50,10 @@ def make_respond_node(container: AppContainer):
                 state["query"],
                 facts,
             )
+            direct_calendar_answer = _direct_calendar_answer(
+                state["query"],
+                facts,
+            )
             timetable_fact = next(
                 (fact for fact in facts if fact.id == "personal_timetable"),
                 None,
@@ -54,6 +64,9 @@ def make_respond_node(container: AppContainer):
             elif direct_policy_answer is not None:
                 answer = direct_policy_answer
                 used_llm = False
+            elif direct_calendar_answer is not None:
+                answer = direct_calendar_answer
+                used_llm = False
             elif timetable_fact is not None:
                 answer = _timetable_answer(timetable_fact.content)
                 used_llm = False
@@ -63,10 +76,7 @@ def make_respond_node(container: AppContainer):
                     "请提供更具体的制度名称，或以上传的正式文件为准。"
                 )
                 used_llm = False
-            elif (
-                container.settings.llm_render_enabled
-                and container.llm.configured
-            ):
+            elif container.settings.llm_render_enabled and container.llm.configured:
                 try:
                     answer = await container.llm.answer_question(
                         query=state["query"],
@@ -102,6 +112,15 @@ def make_respond_node(container: AppContainer):
             }
 
         plan = Plan.model_validate(state["candidate_plan"])
+        # Whether the requested edit actually landed. A follow-up can parse
+        # cleanly, survive scheduling and still move nothing — a relative
+        # order ("放到自习前面") that the edit contract cannot express, for
+        # one. The wording must not claim otherwise.
+        old_plan_raw = state.get("old_plan")
+        plan_unchanged = bool(old_plan_raw) and not compare_plans(
+            Plan.model_validate(old_plan_raw),
+            plan,
+        )
         tasks = [Task.model_validate(raw) for raw in state.get("tasks", [])]
         facts = [
             RetrievedFact.model_validate(raw)
@@ -111,11 +130,29 @@ def make_respond_node(container: AppContainer):
             *state.get("provider_warnings", []),
             *state.get("validation_issues", []),
         ]
+        if (
+            _needs_dormitory_reminder(plan)
+            and not any(
+                raw.get("code") == "CAMPUS_KNOWLEDGE_NOT_CONFIGURED"
+                for raw in warnings
+            )
+            and not any(
+                fact.id == "dormitory_access_and_lights" for fact in facts
+            )
+        ):
+            dormitory_fact = container.rules.fact_by_id(
+                "dormitory_access_and_lights"
+            )
+            if dormitory_fact is not None:
+                facts.append(dormitory_fact)
         has_errors = any(
-            raw.get("severity") == IssueSeverity.ERROR.value
-            for raw in warnings
+            raw.get("severity") == IssueSeverity.ERROR.value for raw in warnings
         )
         if has_errors:
+            weather = [
+                WeatherContext.model_validate(raw)
+                for raw in state.get("weather_context", [])
+            ]
             draft, suggested_actions = _infeasible_answer(
                 plan=plan,
                 warnings=warnings,
@@ -126,6 +163,7 @@ def make_respond_node(container: AppContainer):
                     TravelEstimate.model_validate(raw)
                     for raw in state.get("travel_estimates", [])
                 ],
+                weather=weather,
             )
         else:
             draft = _success_answer(
@@ -133,14 +171,23 @@ def make_respond_node(container: AppContainer):
                 warnings,
                 intent=state.get("intent", "plan"),
                 query=state.get("query", ""),
+                tasks=tasks,
                 facts=facts,
                 weather=[
                     WeatherContext.model_validate(raw)
                     for raw in state.get("weather_context", [])
                 ],
-                congestion_windows=container.rules.congestion_windows(
-                    plan.date
+                congestion_windows=container.rules.congestion_windows(plan.date),
+                routes=[
+                    TravelEstimate.model_validate(raw)
+                    for raw in state.get("travel_estimates", [])
+                ],
+                academic_holiday=(
+                    (state.get("academic_day_context") or {}).get("day_type")
+                    == "holiday"
                 ),
+                plan_unchanged=plan_unchanged,
+                clarifications=state.get("clarifications", []),
             )
             suggested_actions = _congestion_suggested_actions(
                 plan,
@@ -149,20 +196,16 @@ def make_respond_node(container: AppContainer):
                 ),
             )
 
+        rollover_notice = state.get("rollover_notice")
+        if rollover_notice:
+            draft = f"{rollover_notice}\n\n{draft}"
         answer = draft
         used_llm = False
-        if (
-            container.settings.llm_plan_render_enabled
-            and container.llm.configured
-        ):
+        if container.settings.llm_plan_render_enabled and container.llm.configured:
             try:
                 weather_context = state.get("weather_context", [])
-                weather_is_relevant = (
-                    state.get("intent") == "weather_check"
-                    or any(
-                        raw.get("source") == "user"
-                        for raw in weather_context
-                    )
+                weather_is_relevant = state.get("intent") == "weather_check" or any(
+                    raw.get("source") == "user" for raw in weather_context
                 )
                 polished = await container.llm.polish_answer(
                     draft=draft,
@@ -207,11 +250,23 @@ def make_respond_node(container: AppContainer):
             except Exception:
                 pass
 
+        if rollover_notice and rollover_notice not in answer:
+            answer = f"{rollover_notice}\n\n{answer}"
+        answer = _ensure_requested_preference_disclosure(
+            answer,
+            query=state.get("query", ""),
+            plan=plan,
+            memories=state.get("user_memories", []),
+        )
+
         return {
             "final_answer": answer,
             "final_plan": plan.model_dump(mode="json"),
             "response_warnings": warnings,
             "suggested_actions": suggested_actions,
+            "retrieved_facts": [
+                fact.model_dump(mode="json") for fact in facts
+            ],
             "status": "partial" if has_errors else "completed",
             "node_trace": append_trace(
                 state,
@@ -226,15 +281,99 @@ def make_respond_node(container: AppContainer):
     return respond
 
 
+def _ensure_requested_preference_disclosure(
+    answer: str,
+    *,
+    query: str,
+    plan: Plan,
+    memories: list[dict],
+) -> str:
+    """Name the saved values that materially shaped a plan when asked."""
+
+    if "偏好" not in query or not any(
+        marker in query for marker in ("采用", "使用", "用到", "哪些", "实际")
+    ):
+        return answer
+
+    task_items = [item for item in plan.items if item.item_type == "task"]
+    travel_items = [item for item in plan.items if item.item_type == "travel"]
+    buffer_items = [item for item in plan.items if item.item_type == "buffer"]
+    applied: list[str] = []
+
+    for memory in memories:
+        if not memory.get("enabled", True):
+            continue
+        key = str(memory.get("key", ""))
+        value = memory.get("value")
+        if key == "preferred_study_period" and isinstance(value, str):
+            ranges = {
+                "morning": (5, 12, "上午"),
+                "afternoon": (12, 18, "下午"),
+                "evening": (18, 24, "晚上"),
+            }
+            period = ranges.get(value)
+            if period and any(
+                any(word in item.title for word in ("自习", "学习", "复习"))
+                and period[0] <= item.start_at.hour < period[1]
+                for item in task_items
+            ):
+                applied.append(f"高效学习时段：{period[2]}")
+        elif key == "transport_mode" and isinstance(value, str):
+            labels = {"walk": "步行", "bicycle": "自行车", "electrobike": "电瓶车"}
+            if any(item.travel_mode == value for item in travel_items):
+                applied.append(f"常用出行方式：{labels.get(value, value)}")
+        elif key == "buffer_min" and isinstance(value, int):
+            if any(
+                int((item.end_at - item.start_at).total_seconds() // 60) == value
+                for item in buffer_items
+            ):
+                applied.append(f"日程缓冲：{value}分钟")
+        elif key == "schedule_pace" and value in {"compact", "relaxed"}:
+            if buffer_items:
+                applied.append(
+                    f"日程节奏：{'紧凑' if value == 'compact' else '宽松'}"
+                )
+        elif key == "walking_speed" and value in {"slow", "fast"}:
+            if any(item.travel_mode == "walk" for item in travel_items):
+                applied.append(
+                    f"步行节奏：{'偏慢' if value == 'slow' else '偏快'}"
+                )
+        elif key == "avoid_congestion" and value is True and travel_items:
+            applied.append("通勤偏好：尽量错峰")
+        elif key == "activity_location" and isinstance(value, list):
+            for mapping in value:
+                if not isinstance(mapping, dict):
+                    continue
+                activity = str(mapping.get("activity", "")).strip()
+                location = str(mapping.get("location", "")).strip()
+                if not activity or not location:
+                    continue
+                if any(
+                    activity in item.title
+                    and location in f"{item.location_raw or ''} {item.location_id or ''}"
+                    for item in task_items
+                ):
+                    applied.append(f"{activity}地点：{location}")
+
+    applied = list(dict.fromkeys(applied))
+    if applied and all(item in answer for item in applied):
+        return answer
+    disclosure = (
+        "本次实际采用的长期偏好：" + "；".join(applied) + "。"
+        if applied
+        else "本次没有实际用到已保存的长期偏好；其余安排来自本轮要求和固定日程。"
+    )
+    return f"{answer.rstrip()}\n\n{disclosure}"
+
+
 def _clarification_answer(
     *,
     query: str,
     clarifications: list[str],
 ) -> str:
     details = "；".join(clarifications)
-    if (
-        any(marker in query for marker in ("事情有点多", "事情很多", "有点忙"))
-        and any("具体任务" in item for item in clarifications)
+    if any(marker in query for marker in ("事情有点多", "事情很多", "有点忙")) and any(
+        "具体任务" in item for item in clarifications
     ):
         return (
             "事情一多，很容易既惦记着这个、又担心漏掉那个。"
@@ -265,8 +404,15 @@ def _timetable_answer(summary: str) -> str:
         return (
             "我先把不确定的地方替你拦住了。\n\n"
             f"{summary}\n\n"
-            "拿到学校调课通知后，在“学校临时调课与停课”里选择"
-            "补星期几的课即可；在此之前，我不会擅自把某一天的课搬过来。"
+            "学校具体补课安排尚未从杭助同步到；在此之前，我不会擅自"
+            "把某一天的课搬过来。同步后将以杭助中的实际课程为准。"
+        )
+    if "是调休工作日，学校校历设置为" in summary:
+        return (
+            "我把个人课表和校历一起核对过了。\n\n"
+            f"{summary}\n\n"
+            "这一天要照常上课，按学校校历指定的那一天课表执行。"
+            "课表从杭助同步过来之后，我会把当天的具体课程直接排进去。"
         )
     if "没有已启用的课程记录" in summary:
         return (
@@ -297,34 +443,70 @@ def _timetable_answer(summary: str) -> str:
     return "\n".join(lines)
 
 
+def _human_duration(minutes: int) -> str:
+    """Render durations the way a student reads them, not as raw totals."""
+
+    hours, remainder = divmod(max(0, minutes), 60)
+    if hours and remainder:
+        return f"{hours}小时{remainder}分钟"
+    if hours:
+        return f"{hours}小时"
+    return f"{remainder}分钟"
+
+
 def _success_answer(
     plan: Plan,
     warnings: list[dict],
     *,
     intent: str,
     query: str,
+    tasks: list[Task] | None = None,
     facts: list[RetrievedFact],
     weather: list[WeatherContext],
     congestion_windows: list[tuple[datetime, datetime]],
+    routes: list[TravelEstimate] | None = None,
+    academic_holiday: bool = False,
+    plan_unchanged: bool = False,
+    clarifications: list[str] | None = None,
 ) -> str:
     ordered_items = sorted(plan.items, key=lambda value: value.start_at)
-    task_items = [
-        item for item in ordered_items if item.item_type == "task"
-    ]
+    task_items = [item for item in ordered_items if item.item_type == "task"]
     task_titles = [item.title for item in task_items]
     task_names = "、".join(f"“{title}”" for title in task_titles)
-    travel_items = [
-        item for item in ordered_items if item.item_type == "travel"
-    ]
+    travel_items = [item for item in ordered_items if item.item_type == "travel"]
     opening_rules_available = not any(
-        raw.get("code") == "CAMPUS_KNOWLEDGE_NOT_CONFIGURED"
-        for raw in warnings
+        raw.get("code") == "CAMPUS_KNOWLEDGE_NOT_CONFIGURED" for raw in warnings
     )
-    weather_adjustment = (
-        _has_precise_weather_risk(weather)
-        and _outdoor_tasks_finish_before_weather_risk(plan, weather)
+    weather_adjustment = _has_precise_weather_risk(
+        weather
+    ) and _outdoor_tasks_finish_before_weather_risk(plan, weather)
+    is_removal = any(
+        marker in query
+        for marker in (
+            "取消",
+            "删除",
+            "去掉",
+            "移除",
+            "不去了",
+            "不用安排",
+            "不安排",
+            "别安排",
+            "改日",
+            "改天",
+            "下次再安排",
+        )
     )
-    if weather_adjustment:
+    if is_removal:
+        lines = [
+            "你要改日的安排已经移除出今天的日程，"
+            "其他事项的名称和时间均保持原样。"
+        ]
+        if task_names:
+            lines.append(
+                f"今天继续按原时间完成{task_names}；"
+                "空出来的时段先保留，只有你继续要求优化时才会重排。"
+            )
+    elif weather_adjustment:
         lines = [
             "天气有变化时，安全比赶进度更重要。"
             "我把容易受影响的户外安排挪到了更稳妥的时段，"
@@ -334,30 +516,25 @@ def _success_answer(
             f"安排思路：先避开风险时段完成户外任务，再衔接"
             f"{task_names}；这样既照顾安全，也不需要推翻整天的计划。"
         )
-    elif intent == "replan":
-        is_removal = any(
-            marker in query
-            for marker in (
-                "取消",
-                "删除",
-                "去掉",
-                "移除",
-                "不去了",
-                "不用安排",
-                "不安排",
-                "别安排",
+    elif intent == "replan" and plan_unchanged:
+        # Announcing an adjustment in front of a day that did not move is the
+        # failure this branch exists to prevent: when the edit could not be
+        # applied, the reason leads instead of trailing as a footnote.
+        reason = "；".join(clarifications or [])
+        lines = [
+            "先说清楚：这次没有改动你的日程。"
+            + (reason if reason else "你说的调整我没能对应到具体的安排上。")
+        ]
+        if task_names:
+            lines.append(
+                f"下面{task_names}仍是原来的时间。"
+                "你可以直接说要改哪一项、改到几点，我再动手。"
             )
-        )
-        if is_removal:
-            lines = [
-                "你要取消的安排我已经移除了，"
-                "其他事项仍尽量保持原来的时间，不会顺手把整天推翻。"
-            ]
-        else:
-            lines = [
-                "你刚刚强调的变化我记下了。"
-                "这次只调整受影响的部分，能保留的安排我都替你留住了。"
-            ]
+    elif intent == "replan":
+        lines = [
+            "你刚刚强调的变化我记下了。"
+            "这次只调整受影响的部分，能保留的安排我都替你留住了。"
+        ]
         if task_names:
             lines.append(
                 f"安排思路：围绕新的要求重新衔接{task_names}，"
@@ -370,53 +547,98 @@ def _success_answer(
             )
     else:
         verified_parts = ["时间顺序"]
+        if _uses_personal_timetable(tasks or []):
+            verified_parts.append("杭电助手课表")
         if travel_items:
             verified_parts.append("路上耗时")
         if opening_rules_available:
             verified_parts.append("场所开放时段")
         lines = [
-            "这几件事能排开。"
-            f"我把{'、'.join(verified_parts)}一起核对过了，"
-            "按这个节奏走，不需要卡着分钟一路赶。"
+            f"已把本次要求中的 {len(task_items)} 项安排全部放进时间轴，并核对了"
+            f"{'、'.join(verified_parts)}。"
         ]
         if any("自习" in title or "学习" in title for title in task_titles):
-            thought = (
-                "安排思路：先留出一段完整、连续的学习时间，"
-                "再按你说的先后顺序衔接其他事情，避免把专注时间切得"
-                "太碎。"
-            )
-            if travel_items:
-                thought += (
-                    "跨地点之间的通勤时间也已经按你选择的出行方式"
-                    "单独留出。"
+            if any("（第" in title and "段）" in title for title in task_titles):
+                # The user asked for the study time to be split, so promising
+                # one unbroken block would describe a different plan.
+                thought = (
+                    "安排思路：按你说的把学习时间分成几段，"
+                    "每段之间留出休息和赶路的时间，"
+                    "并让每一段都落在你指定的时段内。"
                 )
+            else:
+                has_explicit_sequence = any(
+                    task.depends_on for task in (tasks or [])
+                )
+                first_study = next(
+                    (
+                        item
+                        for item in task_items
+                        if "自习" in item.title or "学习" in item.title
+                    ),
+                    None,
+                )
+                begins_with_study = bool(
+                    first_study and task_items and first_study.id == task_items[0].id
+                )
+                thought = "安排思路："
+                if begins_with_study:
+                    thought += "先完成时间轴中的第一段学习，"
+                else:
+                    thought += "先处理时间轴中排在学习前的事项，"
+                thought += (
+                    "再按你明确提出的先后顺序衔接其余任务。"
+                    if has_explicit_sequence
+                    else "再按实际时间窗口衔接学习和其余任务。"
+                )
+            if travel_items:
+                thought += "跨地点之间的通勤时间也已经按你选择的出行方式单独留出。"
             lines.append(thought)
         else:
             lines.append(
-                f"安排思路：把{task_names}按时间和地点顺序连起来，"
-                "尽量减少来回折返。"
+                f"安排思路：把{task_names}按时间和地点顺序连起来，尽量减少来回折返。"
             )
-    if "后天" in query:
-        day_label = "后天"
-    elif "明天" in query:
-        day_label = "明天"
-    elif "今天" in query:
+    plan_day_offset = (plan.date - plan.created_at.date()).days
+    if plan_day_offset == 0:
         day_label = "今天"
+    elif plan_day_offset == 1:
+        day_label = "明天"
+    elif plan_day_offset == 2:
+        day_label = "后天"
     else:
         day_label = f"{plan.date.month}月{plan.date.day}日"
+    if (
+        plan.date == plan.created_at.date()
+        and plan.created_at.time() > time(8, 0)
+        and any(marker in query for marker in ("今天", "今日", "当天"))
+    ):
+        lines.append(
+            f"当前时间是 {plan.created_at:%H:%M}，已经过去的时段不会倒排；"
+            "下面只使用今天剩余的可用时间。"
+        )
     lines.append(
         f"{day_label}可以这样安排："
         if ordered_items
         else f"{day_label}当前没有保留的安排。"
     )
-    for item in ordered_items:
-        label = item.title
-        duration_min = int(
-            (item.end_at - item.start_at).total_seconds() // 60
+    estimated_tasks = [
+        task for task in (tasks or []) if "duration_estimated" in task.tags
+    ]
+    if estimated_tasks:
+        estimates = "、".join(
+            f"{task.title}暂按{_human_duration(task.duration_min)}"
+            for task in estimated_tasks
         )
         lines.append(
+            f"你没有说明时长的事项，我先用可调整默认值排入：{estimates}。"
+            "直接告诉我实际需要多久，就会只重排受影响的部分。"
+        )
+    for item in ordered_items:
+        label = item.title
+        duration_min = int((item.end_at - item.start_at).total_seconds() // 60)
+        lines.append(
             f"• {item.start_at:%H:%M}—{item.end_at:%H:%M}　"
-            f"{label}（{duration_min}分钟）"
+            f"{label}（{_human_duration(duration_min)}）"
         )
     warning_messages = [
         Issue.model_validate(raw).message
@@ -461,52 +683,87 @@ def _success_answer(
             verified_summary.append("通勤")
         if opening_rules_available:
             verified_summary.append("开放时段")
-        lines.append(
-            f"{'、'.join(verified_summary)}已经核对过，"
-            "可以按这份安排执行。"
-        )
-    reminder_context = " ".join([query, *task_titles])
-    reminders = _knowledge_reminders(facts, query=reminder_context)
-    weather_reminder = _weather_reminder(weather, query=query)
+        if plan_unchanged:
+            lines.append(
+                f"{'、'.join(verified_summary)}仍和之前一致；这一天没有被改动。"
+            )
+        else:
+            lines.append(
+                f"{'、'.join(verified_summary)}已经核对过，可以按这份安排执行。"
+            )
+    reminder_context = " ".join(
+        [
+            *(task_titles if is_removal else [query, *task_titles]),
+            *[
+                item.location_raw or item.location_id or ""
+                for item in task_items
+            ],
+        ]
+    )
+    reminders = _knowledge_reminders(
+        [
+            fact
+            for fact in facts
+            if fact.id not in {
+                "dormitory_access_and_lights",
+                "sun_run_locations",
+            }
+        ],
+        query=reminder_context,
+    )
+    sun_run_reminder = _sun_run_reminder(plan, facts=facts)
+    if sun_run_reminder:
+        reminders.insert(0, sun_run_reminder)
+    timetable_reminder = _timetable_constraint_reminder(tasks or [])
+    if timetable_reminder:
+        reminders.insert(0, timetable_reminder)
+    dormitory_reminder = _dormitory_return_reminder(
+        plan,
+        facts=facts,
+        routes=routes or [],
+        academic_holiday=academic_holiday,
+    )
+    if dormitory_reminder:
+        reminders.insert(0, dormitory_reminder)
+    weather_reminder = _weather_reminder(weather, query=query, plan=plan)
     if weather_reminder:
         reminders.insert(0, weather_reminder)
-        reminders = reminders[:3]
-    elif (
-        any(word in query for word in ("天气", "下雨", "降雨", "有雨"))
-        and any(
-            raw.get("code") == "API_DEGRADED"
-            and raw.get("details", {}).get("provider") == "weather"
-            for raw in warnings
-        )
+        reminders = reminders[:5]
+    elif any(word in query for word in ("天气", "下雨", "降雨", "有雨")) and any(
+        raw.get("code") == "API_DEGRADED"
+        and raw.get("details", {}).get("provider") == "weather"
+        for raw in warnings
     ):
         reminders.insert(
             0,
             "目标日期暂时没有可靠的天气预报；临近当天再查一次会更"
             "准确，如果遇到降雨或高温，我可以只调整跑步等户外安排。",
         )
-        reminders = reminders[:3]
+        reminders = reminders[:5]
     congestion_reminder = _congestion_reminder(
         ordered_items,
         congestion_windows,
     )
     if congestion_reminder:
         reminders.insert(0, congestion_reminder)
-        reminders = reminders[:3]
+        reminders = reminders[:5]
     if reminders:
-        count_label = {1: "一点", 2: "两点", 3: "三点"}.get(
+        count_label = {
+            1: "一点",
+            2: "两点",
+            3: "三点",
+            4: "四点",
+            5: "五点",
+        }.get(
             len(reminders),
             "几件事",
         )
         lines.append(f"再替你留意{count_label}：")
         lines.extend(f"• {item}" for item in reminders)
     if ordered_items:
-        finish_line = (
-            f"整套安排预计在 {ordered_items[-1].end_at:%H:%M} 收尾"
-        )
+        finish_line = f"整套安排预计在 {ordered_items[-1].end_at:%H:%M} 收尾"
         if plan.metrics.travel_minutes > 0:
-            finish_line += (
-                f"，其中已经留出 {plan.metrics.travel_minutes} 分钟通勤"
-            )
+            finish_line += f"，其中已经留出 {plan.metrics.travel_minutes} 分钟通勤"
         lines.append(finish_line + "。")
     lines.append(
         "如果临时晚出发、课程拖堂或身体状态有变化，直接告诉我"
@@ -584,16 +841,13 @@ def _weather_reminder(
     weather: list[WeatherContext],
     *,
     query: str = "",
+    plan: Plan | None = None,
 ) -> str | None:
-    live_items = [
-        item
-        for item in weather
-        if item.source.value in {"user", "live_api"}
-    ]
+    live_items = [item for item in weather if item.source.value in {"user", "live_api"}]
     if not live_items:
         return None
 
-    def risk_score(item: WeatherContext) -> tuple[int, int, float]:
+    def risk_score(item: WeatherContext) -> tuple[int, int, int, float]:
         condition = item.condition or ""
         severe = int(
             "雨" in condition
@@ -602,24 +856,35 @@ def _weather_reminder(
             or (item.rain_probability or 0) >= 0.5
         )
         explicit_boundary = int(item.risk_start_at is not None)
+        heat = int(
+            (item.temperature_c is not None and item.temperature_c >= 32)
+            or any(marker in condition for marker in ("热", "高温", "炎热", "闷热"))
+        )
         temperature = item.temperature_c or -100
-        return severe, explicit_boundary, temperature
+        return severe, explicit_boundary, heat, temperature
 
     live = max(
         live_items,
         key=risk_score,
     )
     condition = live.condition or ""
-    has_rain = (
-        "雨" in condition or (live.rain_probability or 0) >= 0.5
-    )
+    has_rain = "雨" in condition or (live.rain_probability or 0) >= 0.5
     has_snow = "雪" in condition
     has_wind = "风" in condition
+    user_reported_heat = any(
+        item.source == DataSource.USER
+        and (
+            (item.temperature_c is not None and item.temperature_c >= 32)
+            or any(
+                marker in (item.condition or "")
+                for marker in ("热", "高温", "炎热", "闷热")
+            )
+        )
+        for item in live_items
+    )
     if has_rain or has_snow or has_wind:
         if has_rain:
-            care = (
-                "随身带把伞，雨后路面可能湿滑，步行或骑行都慢一点"
-            )
+            care = "随身带把伞，雨后路面可能湿滑，步行或骑行都慢一点"
         elif has_snow:
             care = "注意保暖和路面湿滑，步行或骑行都慢一点"
         else:
@@ -644,12 +909,29 @@ def _weather_reminder(
             "evening": "晚间",
         }.get(live.period, live.period)
         return (
-            f"{period_label}天气信息显示“{condition}”，目前只能精确到"
-            "日/夜时段；"
-            f"{care}。户外活动出发前请再看一次临近预报，变化时"
-            "我可以局部调整。"
+            f"{period_label}有{condition or '降水'}"
+            + ("，而且你提到天气偏热" if user_reported_heat else "")
+            + "，记得带伞"
+            + ("和补水" if user_reported_heat else "")
+            + "。"
+            + (
+                "雨后路滑，步行或骑车多留几分钟；"
+                if has_rain
+                else f"{care}；"
+            )
+            + "出发前如果天气有变化，我只调整受影响的户外安排，"
+            "不会动其他事项。"
         )
-    if live.temperature_c is not None and live.temperature_c >= 32:
+    has_heat = (
+        (live.temperature_c is not None and live.temperature_c >= 32)
+        or any(marker in condition for marker in ("热", "高温", "炎热", "闷热"))
+    )
+    if has_heat:
+        temperature_label = (
+            f"当前预报约 {live.temperature_c:g}℃"
+            if live.temperature_c is not None
+            else "你提醒天气有点热"
+        )
         if any(
             marker in query
             for marker in (
@@ -662,15 +944,175 @@ def _weather_reminder(
                 "骑行",
             )
         ):
+            outdoor_items = [
+                item
+                for item in (plan.items if plan else [])
+                if item.item_type == "task"
+                and any(
+                    marker in item.title
+                    for marker in (
+                        "跑步",
+                        "长跑",
+                        "运动",
+                        "骑行",
+                        "足球",
+                        "篮球",
+                        "操场",
+                        "户外",
+                    )
+                )
+            ]
+            avoided_hottest_period = bool(outdoor_items) and all(
+                not (
+                    item.start_at.time() < time(17, 0)
+                    and item.end_at.time() > time(11, 0)
+                )
+                for item in outdoor_items
+            )
             return (
-                f"当前预报约 {live.temperature_c:g}℃，运动前记得补水，"
-                "尽量避开最晒的时段。"
+                f"{temperature_label}，"
+                + (
+                    "我已把户外运动避开 11:00—17:00 最晒的时段；"
+                    if avoided_hottest_period
+                    else "户外运动尽量避开 11:00—17:00 最晒的时段；"
+                )
+                + "出发前先补水，强度别一下拉满，觉得闷热或头晕就及时停下来。"
             )
         return (
-            f"当前预报约 {live.temperature_c:g}℃，出门记得防晒和补水，"
+            f"{temperature_label}，出门记得防晒和补水，"
             "尽量走阴凉处；室内外温差较大时也可以带件薄外套。"
         )
     return None
+
+
+def _needs_dormitory_reminder(plan: Plan) -> bool:
+    task_items = [item for item in plan.items if item.item_type == "task"]
+    threshold = datetime.combine(
+        plan.date,
+        time(21, 0),
+        plan.created_at.tzinfo,
+    )
+    return bool(task_items) and max(item.end_at for item in task_items) >= threshold
+
+
+def _dormitory_return_reminder(
+    plan: Plan,
+    *,
+    facts: list[RetrievedFact],
+    routes: list[TravelEstimate],
+    academic_holiday: bool = False,
+) -> str | None:
+    if not _needs_dormitory_reminder(plan) or not any(
+        fact.id == "dormitory_access_and_lights" for fact in facts
+    ):
+        return None
+    task_items = sorted(
+        (item for item in plan.items if item.item_type == "task"),
+        key=lambda item: item.end_at,
+    )
+    last = task_items[-1]
+    holiday_or_weekend = academic_holiday or plan.date.weekday() in {4, 5}
+    if holiday_or_weekend:
+        cutoff = datetime.combine(
+            plan.date + timedelta(days=1),
+            time(0, 0),
+            last.end_at.tzinfo,
+        )
+        cutoff_label = "24:00"
+    else:
+        cutoff = datetime.combine(plan.date, time(23, 0), last.end_at.tzinfo)
+        cutoff_label = "23:00"
+    route = next(
+        (
+            item
+            for item in routes
+            if item.origin_id == last.location_id
+            and item.destination_id == "student_dormitory"
+        ),
+        None,
+    )
+    return_minutes = (
+        0
+        if last.location_id == "student_dormitory"
+        else route.duration_min if route is not None else 15
+    )
+    depart_by = cutoff - timedelta(minutes=return_minutes)
+    if last.location_id == "student_dormitory":
+        return (
+            f"今晚宿舍 {cutoff_label} 关门。最后一项在宿舍内于"
+            f" {last.end_at:%H:%M} 结束，不需要再预留返程。"
+        )
+    if route is not None:
+        route_label = (
+            "按高德路线"
+            if route.source == DataSource.LIVE_API
+            else "按校园路线"
+        )
+        return_note = f"{route_label}回宿舍约 {return_minutes} 分钟"
+    else:
+        return_note = "最后地点还没确定，我先按 15 分钟预留返程"
+    urgency = (
+        "时间比较紧，结束后建议直接回宿舍"
+        if last.end_at + timedelta(minutes=return_minutes + 30) >= cutoff
+        else "时间还算充足，不用一结束就赶着走"
+    )
+    return (
+        f"今晚宿舍 {cutoff_label} 关门。你最后一项在 {last.end_at:%H:%M} "
+        f"结束，{return_note}，{urgency}；如果临时再加安排，"
+        f"最晚 {depart_by:%H:%M} 往宿舍走。"
+    )
+
+
+def _sun_run_reminder(plan: Plan, *, facts: list[RetrievedFact]) -> str | None:
+    if not any(fact.id == "sun_run_locations" for fact in facts):
+        return None
+    run_items = [
+        item
+        for item in plan.items
+        if item.item_type == "task"
+        and (
+            item.location_id in {"track", "east_track", "northwest_track"}
+            or any(marker in item.title for marker in ("跑步", "长跑", "阳光长跑"))
+        )
+    ]
+    if not run_items:
+        return None
+    run = min(run_items, key=lambda item: item.start_at)
+    if run.location_id == "northwest_track" or "西北" in (run.location_raw or ""):
+        place, window = "西北田径场", "18:30—21:00"
+    else:
+        place, window = "东操场", "7:00—21:00"
+    return (
+        f"{place}的 {window} 是阳光长跑“可计入成绩”的时段，"
+        f"不是场地全天开放时间；这次安排在 {run.start_at:%H:%M}—"
+        f"{run.end_at:%H:%M}，处于计入时段内。"
+    )
+
+
+def _uses_personal_timetable(tasks: list[Task]) -> bool:
+    return any(
+        any(
+            marker in (task.notes or "")
+            for marker in ("杭电助手", "杭助", "个人课表", "课表")
+        )
+        for task in tasks
+    )
+
+
+def _timetable_constraint_reminder(tasks: list[Task]) -> str | None:
+    course_tasks = [task for task in tasks if _uses_personal_timetable([task])]
+    if not course_tasks:
+        return None
+    periods = "、".join(
+        f"{task.fixed_start:%H:%M}—{task.fixed_end:%H:%M} {task.title}"
+        for task in course_tasks
+        if task.fixed_start is not None and task.fixed_end is not None
+    )
+    return (
+        f"杭电助手课表中的 {periods} 已作为不可移动时段，其他任务只使用剩余空档。"
+        if periods
+        else "杭电助手个人课表已作为不可移动约束，其他任务只使用剩余空档。"
+    )
 
 
 def _congestion_reminder(
@@ -720,8 +1162,7 @@ def _congestion_suggested_actions(
             "id": "prefer_off_peak",
             "label": "看看错峰方案",
             "description": (
-                "保持课程、截止时间和任务时长不变，仅在有余地时"
-                "优先避开集中通行时段。"
+                "保持课程、截止时间和任务时长不变，仅在有余地时优先避开集中通行时段。"
             ),
             "query": (
                 "在不改变固定课程、截止时间、任务时长和原有顺序的"
@@ -772,10 +1213,7 @@ def _knowledge_reminders(
             continue
         if len(excerpt) > 180:
             excerpt = excerpt[:180].rstrip() + "…"
-        if any(
-            excerpt[:60] == existing[:60]
-            for existing in reminders
-        ):
+        if any(excerpt[:60] == existing[:60] for existing in reminders):
             continue
         topic = fact_topic or _knowledge_topic(excerpt)
         if topic and topic in reminder_topics:
@@ -838,6 +1276,7 @@ def _infeasible_answer(
     now: datetime,
     query: str,
     routes: list[TravelEstimate],
+    weather: list[WeatherContext],
 ) -> tuple[str, list[dict]]:
     error_messages = [
         Issue.model_validate(raw).message
@@ -845,14 +1284,10 @@ def _infeasible_answer(
         if raw.get("severity") == IssueSeverity.ERROR.value
     ]
     scheduled_ids = {
-        item.task_id
-        for item in plan.items
-        if item.item_type == "task" and item.task_id
+        item.task_id for item in plan.items if item.item_type == "task" and item.task_id
     }
     unscheduled = [task for task in tasks if task.id not in scheduled_ids]
-    unscheduled_names = "、".join(
-        f"“{task.title}”" for task in unscheduled
-    )
+    unscheduled_names = "、".join(f"“{task.title}”" for task in unscheduled)
     all_task_names = "、".join(f"“{task.title}”" for task in tasks)
     has_overall_deadline = bool(
         re.search(
@@ -868,11 +1303,7 @@ def _infeasible_answer(
         else []
     )
     deadline = min(deadline_values) if deadline_values else None
-    starts = [
-        task.earliest_start
-        for task in tasks
-        if task.earliest_start is not None
-    ]
+    starts = [task.earliest_start for task in tasks if task.earliest_start is not None]
     target_start = (
         now
         if now.date() == plan.date
@@ -889,9 +1320,7 @@ def _infeasible_answer(
         if task.fixed_end is None or task.fixed_end > planning_start
     ]
     route_minutes = _ordered_route_minutes(active_tasks, routes)
-    required_minutes = (
-        sum(task.duration_min for task in active_tasks) + route_minutes
-    )
+    required_minutes = sum(task.duration_min for task in active_tasks) + route_minutes
     available_minutes = (
         max(0, int((deadline - planning_start).total_seconds() // 60))
         if deadline
@@ -914,9 +1343,38 @@ def _infeasible_answer(
         task.notes
         for task in unscheduled
         if task.notes
-        and any(
-            marker in task.notes
-            for marker in ("营业时间", "开放时间", "硬约束")
+        and any(marker in task.notes for marker in ("营业时间", "开放时间", "硬约束"))
+    ]
+    outdoor_unscheduled = [
+        task
+        for task in unscheduled
+        if "outdoor" in task.tags
+        or task.location_id in {"track", "east_track", "northwest_track"}
+        or any(
+            marker in task.title
+            for marker in (
+                "跑步",
+                "长跑",
+                "操场",
+                "骑行",
+                "足球",
+                "篮球",
+                "排球",
+                "网球",
+                "户外",
+            )
+        )
+    ]
+    precise_weather_risks = [
+        item
+        for item in weather
+        if item.date == plan.date
+        and item.risk_start_at is not None
+        and (
+            "雨" in (item.condition or "")
+            or "雪" in (item.condition or "")
+            or "风" in (item.condition or "")
+            or (item.rain_probability or 0) >= 0.5
         )
     ]
     if venue_errors:
@@ -932,9 +1390,7 @@ def _infeasible_answer(
                 "我先把它保留为“待调整”，没有替你删掉。",
                 f"你希望在{requested_time}处理这件事，"
                 + "但"
-                + "；".join(
-                    dict.fromkeys(hard_rule_notes or venue_errors)
-                )
+                + "；".join(dict.fromkeys(hard_rule_notes or venue_errors))
                 + "。",
             ]
             suggestions = _opening_time_suggestions(
@@ -955,8 +1411,7 @@ def _infeasible_answer(
                 )
             if suggestions:
                 lines.append(
-                    "我已经把可直接重排的时间方案放在下方，"
-                    "你确认后我再生成完整日程。"
+                    "我已经把可直接重排的时间方案放在下方，你确认后我再生成完整日程。"
                 )
             return "\n".join(lines), suggestions
 
@@ -974,9 +1429,7 @@ def _infeasible_answer(
             )
         if plan.items:
             completed_names = "、".join(
-                item.title
-                for item in plan.items
-                if item.item_type == "task"
+                item.title for item in plan.items if item.item_type == "task"
             )
             lines.append(
                 f"{completed_names}等不受影响的安排已经保留在下方时间轴，"
@@ -984,6 +1437,7 @@ def _infeasible_answer(
             )
         return "\n".join(lines), []
 
+    weather_conflict = bool(outdoor_unscheduled and precise_weather_risks)
     lines = [
         f"你想把{all_task_names}都顾上，我明白。"
         "只是现在时间确实有点赶，我不想为了让日程看起来完整，"
@@ -993,17 +1447,13 @@ def _infeasible_answer(
         lines.append(
             f"{unscheduled_names}都还在清单里，我没有替你删掉；"
             + (
-                "只是按现在的结束时间，还没有足够的空档把它们妥善"
-                "放进去。"
+                "只是按现在的结束时间，还没有足够的空档把它们妥善放进去。"
                 if deadline
-                else "只是当前的通勤、开放时段或先后约束还没有同时"
-                "满足。"
+                else "只是当前的通勤、开放时段或先后约束还没有同时满足。"
             )
         )
     else:
-        lines.append(
-            "这些任务都已经记下，只是它们和当前结束时间撞在了一起。"
-        )
+        lines.append("这些任务都已经记下，只是它们和当前结束时间撞在了一起。")
 
     if deadline and available_minutes is not None:
         lines.append(
@@ -1018,6 +1468,33 @@ def _infeasible_answer(
             f"至少需要 {required_minutes} 分钟"
             + (f"，还差约 {deficit} 分钟。" if deficit else "。")
         )
+    elif weather_conflict:
+        risk = min(
+            precise_weather_risks,
+            key=lambda item: item.risk_start_at,
+        )
+        affected = "、".join(task.title for task in outdoor_unscheduled)
+        condition = risk.condition or "明显降雨风险"
+        condition_lower = condition.lower()
+        if "雨" not in condition and any(
+            marker in condition_lower
+            for marker in ("rain", "shower", "drizzle", "storm")
+        ):
+            condition = "降雨"
+        elif "雪" not in condition and "snow" in condition_lower:
+            condition = "降雪"
+        elif "风" not in condition and "wind" in condition_lower:
+            condition = "大风"
+        probability = (
+            f"（概率约 {risk.rain_probability:.0%}）"
+            if risk.rain_probability is not None
+            else ""
+        )
+        lines.append(
+            f"冲突原因：{risk.risk_start_at:%H:%M}后有{condition}{probability}，"
+            f"{affected}当前可用的室外时段与天气风险重叠。"
+            "我没有为了让检查变绿而把它硬塞进不安全的时间。"
+        )
     elif error_messages:
         lines.append("冲突原因：" + "；".join(dict.fromkeys(error_messages)))
     if hard_rule_notes:
@@ -1029,17 +1506,15 @@ def _infeasible_answer(
 
     suggestions = _adjustment_suggestions(
         tasks=active_tasks,
+        unscheduled=unscheduled,
+        plan_date=plan.date,
         planning_start=planning_start,
         deadline=deadline,
         required_minutes=required_minutes,
         deficit=deficit,
     )
     study_task = next(
-        (
-            task
-            for task in tasks
-            if "自习" in task.title or "学习" in task.title
-        ),
+        (task for task in tasks if "自习" in task.title or "学习" in task.title),
         None,
     )
     if (
@@ -1055,6 +1530,10 @@ def _infeasible_answer(
             "所以我没有把这种“凑时间”的结果当成可行方案。"
         )
     if suggestions:
+        if weather_conflict:
+            for action in suggestions:
+                if action.get("label") == "改到下一天":
+                    action["description"] += " 到新日期后会重新核对实时天气。"
         lines.append("更合适的处理方式是：")
         lines.extend(
             f"{index}. {action['description']}"
@@ -1062,13 +1541,21 @@ def _infeasible_answer(
         )
         lines.append(
             (
-                "选一个更符合你今天状态的方案，我再把完整日程排好。"
+                "选一个更符合你今天状态的方案，我再把完整日程排好；"
+                "在你确认前，我不会擅自牺牲你明确要求的任务时长。"
             )
             if len(suggestions) >= 2
             else (
-                "如果这个结束时间可以接受，点一下我就重新排好；"
-                f"如果 {deadline:%H:%M} 必须守住，请告诉我哪一项可以"
-                "顺延，"
+                (
+                    "如果这个结束时间可以接受，点一下我就重新排好；"
+                    f"如果 {deadline:%H:%M} 必须守住，请告诉我哪一项可以"
+                    "顺延，"
+                )
+                if deadline
+                else (
+                    "点一下就可以把待调整任务移到下一天；"
+                )
+                +
                 "我不会擅自牺牲你明确要求的任务时长。"
             )
         )
@@ -1109,9 +1596,7 @@ def _opening_time_suggestions(
             close_at,
             now.tzinfo,
         )
-    start_datetime = close_datetime - timedelta(
-        minutes=task.duration_min + 10
-    )
+    start_datetime = close_datetime - timedelta(minutes=task.duration_min + 10)
     opening_datetime = datetime.combine(
         candidate_date,
         open_at,
@@ -1141,8 +1626,7 @@ def _ordered_route_minutes(
     routes: list[TravelEstimate],
 ) -> int:
     route_map = {
-        (route.origin_id, route.destination_id): route.duration_min
-        for route in routes
+        (route.origin_id, route.destination_id): route.duration_min for route in routes
     }
     total = 0
     for previous, current in zip(tasks, tasks[1:]):
@@ -1161,35 +1645,30 @@ def _ordered_route_minutes(
 def _adjustment_suggestions(
     *,
     tasks: list[Task],
+    unscheduled: list[Task],
+    plan_date,
     planning_start: datetime,
     deadline: datetime | None,
     required_minutes: int,
     deficit: int,
 ) -> list[dict]:
-    if not deadline or deficit <= 0:
+    if not unscheduled and (not deadline or deficit <= 0):
         return []
+    replanning_deadline = deadline or datetime.combine(
+        plan_date,
+        time(23, 59),
+        planning_start.tzinfo,
+    )
     action_safety_min = 10
     adjustable = next(
-        (
-            task
-            for task in tasks
-            if "自习" in task.title or "学习" in task.title
-        ),
+        (task for task in tasks if "自习" in task.title or "学习" in task.title),
         max(tasks, key=lambda task: task.duration_min, default=None),
     )
     suggestions: list[dict] = []
-    if adjustable:
+    if adjustable and deadline and deficit > 0:
         shortened = max(
             5,
-            (
-                (
-                    adjustable.duration_min
-                    - deficit
-                    - action_safety_min
-                )
-                // 5
-            )
-            * 5,
+            ((adjustable.duration_min - deficit - action_safety_min) // 5) * 5,
         )
         if shortened >= 30:
             description = (
@@ -1210,29 +1689,81 @@ def _adjustment_suggestions(
                     ),
                 }
             )
-    earliest_finish = _ceil_five_minutes(
-        planning_start
-        + timedelta(minutes=required_minutes + action_safety_min)
-    )
-    suggestions.append(
-        {
-            "id": "option_2",
-            "label": "保留完整安排",
-            "description": (
-                "不牺牲"
-                + "、".join(task.title for task in tasks)
-                + "的完整性，"
-                f"把最晚结束时间放宽到约 {earliest_finish:%H:%M}。"
-            ),
-            "query": _standalone_query(
-                tasks=tasks,
-                planning_start=planning_start,
-                deadline=earliest_finish,
-                duration_overrides={},
-            ),
-        }
-    )
-    return suggestions[:2]
+    if deadline and deficit > 0:
+        earliest_finish = _ceil_five_minutes(
+            planning_start + timedelta(minutes=required_minutes + action_safety_min)
+        )
+        suggestions.append(
+            {
+                "id": "option_2",
+                "label": "保留完整安排",
+                "description": (
+                    "不牺牲" + "、".join(task.title for task in tasks) + "的完整性，"
+                    f"把最晚结束时间放宽到约 {earliest_finish:%H:%M}。"
+                ),
+                "query": _standalone_query(
+                    tasks=tasks,
+                    planning_start=planning_start,
+                    deadline=earliest_finish,
+                    duration_overrides={},
+                ),
+            }
+        )
+    movable_unscheduled = [
+        task
+        for task in unscheduled
+        if "course" not in task.tags and "hard_constraint" not in task.tags
+    ]
+    if movable_unscheduled:
+        next_date = plan_date + timedelta(days=1)
+        next_start = datetime.combine(next_date, time(8, 0), planning_start.tzinfo)
+        next_deadline = datetime.combine(
+            next_date,
+            time(22, 0),
+            planning_start.tzinfo,
+        )
+        moved_names = "、".join(task.title for task in movable_unscheduled)
+        suggestions.append(
+            {
+                "id": "option_3",
+                "label": "改到下一天",
+                "description": (
+                    f"把暂时排不下的{moved_names}移到"
+                    f"{next_date:%m月%d日}并直接生成时间；"
+                    "今天能排下的部分保持当前预览。"
+                ),
+                "query": _standalone_query(
+                    tasks=movable_unscheduled,
+                    planning_start=next_start,
+                    deadline=next_deadline,
+                    duration_overrides={},
+                ),
+            }
+        )
+        omitted = min(
+            movable_unscheduled,
+            key=lambda task: (task.importance, -task.duration_min),
+        )
+        remaining = [task for task in tasks if task.id != omitted.id]
+        if remaining:
+            suggestions.append(
+                {
+                    "id": "option_4",
+                    "label": f"这次不排{omitted.title}",
+                    "description": (
+                        f"本次先不安排{omitted.title}，其余任务按"
+                        f"{replanning_deadline:%H:%M}前结束重新生成；"
+                        "这是供你确认的选项，不会静默删除。"
+                    ),
+                    "query": _standalone_query(
+                        tasks=remaining,
+                        planning_start=planning_start,
+                        deadline=replanning_deadline,
+                        duration_overrides={},
+                    ),
+                }
+            )
+    return suggestions[:4]
 
 
 def _standalone_query(
@@ -1256,11 +1787,7 @@ def _standalone_query(
 def _ceil_five_minutes(value: datetime) -> datetime:
     value = value.replace(second=0, microsecond=0)
     remainder = value.minute % 5
-    return (
-        value
-        if remainder == 0
-        else value + timedelta(minutes=5 - remainder)
-    )
+    return value if remainder == 0 else value + timedelta(minutes=5 - remainder)
 
 
 def _covers_all_tasks(answer: str, tasks: list[Task]) -> bool:
@@ -1289,17 +1816,14 @@ def _polished_answer_is_grounded(
 
     for task in tasks:
         if not task.notes or not any(
-            marker in task.notes
-            for marker in ("营业时间", "开放时间")
+            marker in task.notes for marker in ("营业时间", "开放时间")
         ):
             continue
         required_times = re.findall(r"\b\d{2}:\d{2}\b", task.notes)
         if any(value not in answer for value in required_times):
             return False
 
-    has_peak_congestion = any(
-        raw.get("code") == "PEAK_CONGESTION" for raw in warnings
-    )
+    has_peak_congestion = any(raw.get("code") == "PEAK_CONGESTION" for raw in warnings)
     if has_peak_congestion and _claims_peak_was_avoided(answer):
         return False
 
@@ -1314,8 +1838,7 @@ def _polished_answer_is_grounded(
     ):
         return False
     campus_rules_missing = any(
-        raw.get("code") == "CAMPUS_KNOWLEDGE_NOT_CONFIGURED"
-        for raw in warnings
+        raw.get("code") == "CAMPUS_KNOWLEDGE_NOT_CONFIGURED" for raw in warnings
     )
     if campus_rules_missing and re.search(
         r"(?:开放时间|开放时段|场所开放)[^。；\n]{0,12}"
@@ -1323,9 +1846,7 @@ def _polished_answer_is_grounded(
         answer,
     ):
         return False
-    has_travel = any(
-        item.item_type == "travel" for item in plan.items
-    )
+    has_travel = any(item.item_type == "travel" for item in plan.items)
     if not has_travel and re.search(r"(?:留出|预留)\s*0\s*分钟通勤", answer):
         return False
     return True
@@ -1394,8 +1915,7 @@ def _facts_answer(
     selected: list[RetrievedFact] = []
     excerpts: list[str] = []
     wants_decisive_quantity = any(
-        marker in query
-        for marker in ("最长", "最多", "几年")
+        marker in query for marker in ("最长", "最多", "几年")
     )
     for excerpt, fact in candidates:
         if primary_source and fact.source_ref != primary_source:
@@ -1407,8 +1927,7 @@ def _facts_answer(
         selected.append(fact)
         excerpts.append(excerpt)
         if wants_decisive_quantity and any(
-            marker in excerpt
-            for marker in ("不得超过", "最长", "至多", "累计")
+            marker in excerpt for marker in ("不得超过", "最长", "至多", "累计")
         ):
             break
         if len(selected) >= 3:
@@ -1440,6 +1959,8 @@ def _facts_answer(
 
 def _fact_source_label(fact: RetrievedFact) -> str:
     source = fact.source_ref or ""
+    if "gov.cn" in source:
+        return f"国务院办公厅（{source}）"
     page = fact.metadata.get("page")
     title = str(fact.metadata.get("title") or "").strip()
     parts = [source] if source else []
@@ -1448,6 +1969,56 @@ def _fact_source_label(fact: RetrievedFact) -> str:
     if title:
         parts.append(title)
     return " · ".join(parts)
+
+
+def _direct_calendar_answer(
+    query: str,
+    facts: list[RetrievedFact],
+) -> str | None:
+    """Return verified holiday dates without model-dependent omissions.
+
+    Holiday ranges and adjusted workdays are exact calendar facts. A
+    rendering model must not drop an adjusted workday or mix an unrelated
+    retrieved section title into the official citation.
+    """
+    holiday_names = (
+        "元旦",
+        "春节",
+        "清明节",
+        "劳动节",
+        "端午节",
+        "中秋节",
+        "国庆节",
+    )
+    holiday_name = next(
+        (name for name in holiday_names if name in query),
+        None,
+    )
+    if holiday_name is None or not any(
+        marker in query for marker in ("放假", "调休", "假期")
+    ):
+        return None
+
+    candidates: list[tuple[int, RetrievedFact, str]] = []
+    for fact in facts:
+        if holiday_name not in fact.content:
+            continue
+        excerpt = _knowledge_answer_excerpt(fact.content, query)
+        if holiday_name not in excerpt:
+            continue
+        score = _answer_relevance_score(excerpt, query)
+        if "gov.cn" in (fact.source_ref or ""):
+            score += 1000
+        candidates.append((score, fact, excerpt))
+    if not candidates:
+        return None
+
+    _, fact, excerpt = max(candidates, key=lambda item: item[0])
+    source_label = _fact_source_label(fact)
+    lines = [excerpt]
+    if source_label:
+        lines.extend(["", f"依据来源：{source_label}"])
+    return "\n".join(lines)
 
 
 def _direct_policy_answer(
@@ -1526,27 +2097,27 @@ def _direct_operational_answer(
         upper_floor_requested = any(
             marker in query
             for marker in (
-            "七层",
-            "七楼",
-            "八层",
-            "八楼",
-            "九层",
-            "九楼",
-            "十层",
-            "十楼",
-            "十一层",
-            "十一楼",
-            "7层",
-            "7楼",
-            "8层",
-            "8楼",
-            "9层",
-            "9楼",
-            "10层",
-            "10楼",
-            "11层",
-            "11楼",
-        )
+                "七层",
+                "七楼",
+                "八层",
+                "八楼",
+                "九层",
+                "九楼",
+                "十层",
+                "十楼",
+                "十一层",
+                "十一楼",
+                "7层",
+                "7楼",
+                "8层",
+                "8楼",
+                "9层",
+                "9楼",
+                "10层",
+                "10楼",
+                "11层",
+                "11楼",
+            )
         )
         lower_floor_requested = any(
             marker in query
@@ -1606,10 +2177,7 @@ def _direct_operational_answer(
                 "硬撑；需要的话我也可以帮你把当天其他安排顺延。\n\n"
                 f"依据来源：{fact.source_ref or '杭电时间知识库'}"
             )
-    if any(
-        marker in query
-        for marker in ("快递", "驿站", "顺丰", "京东", "菜鸟")
-    ):
+    if any(marker in query for marker in ("快递", "驿站", "顺丰", "京东", "菜鸟")):
         fact = by_id.get("express_service_hours")
         if fact is not None:
             if "顺丰" in query:
@@ -1619,21 +2187,14 @@ def _direct_operational_answer(
             elif "菜鸟" in query or "驿站" in query:
                 detail = "菜鸟驿站 8:30—22:30 开放"
             else:
-                detail = (
-                    "顺丰 8:00—18:00、京东 8:00—22:00、"
-                    "菜鸟驿站 8:30—22:30 开放"
-                )
+                detail = "顺丰 8:00—18:00、京东 8:00—22:00、菜鸟驿站 8:30—22:30 开放"
             return (
                 f"{detail}。不同快递点闭门时间差异很大，安排取件时"
                 "最好说清具体站点，我会把通勤和截止时间一起算进去。\n\n"
                 f"依据来源：{fact.source_ref or '杭电时间知识库'}"
             )
-    if (
-        not any(marker in query for marker in ("热水", "供水"))
-        and any(
-            marker in query
-            for marker in ("宿舍", "寝室", "公寓", "门禁", "熄灯")
-        )
+    if not any(marker in query for marker in ("热水", "供水")) and any(
+        marker in query for marker in ("宿舍", "寝室", "公寓", "门禁", "熄灯")
     ):
         fact = by_id.get("dormitory_access_and_lights")
         if fact is not None:
@@ -1644,10 +2205,7 @@ def _direct_operational_answer(
                 "熄灯。晚间安排还要把回宿舍的通勤时间留在门禁之前。\n\n"
                 f"依据来源：{fact.source_ref or '杭电时间知识库'}"
             )
-    if any(
-        marker in query
-        for marker in ("体育馆", "综合馆", "羽毛球", "乒乓球")
-    ):
+    if any(marker in query for marker in ("体育馆", "综合馆", "羽毛球", "乒乓球")):
         fact = by_id.get("summer_indoor_sports_hours")
         if fact is not None:
             return (
@@ -1671,9 +2229,7 @@ def _direct_operational_answer(
 
 
 def _answer_relevance_score(content: str, query: str) -> int:
-    query_text = "".join(
-        char for char in query if "\u4e00" <= char <= "\u9fff"
-    )
+    query_text = "".join(char for char in query if "\u4e00" <= char <= "\u9fff")
     terms = {
         query_text[index : index + width]
         for width in (2, 3, 4)
@@ -1691,10 +2247,7 @@ def _answer_relevance_score(content: str, query: str) -> int:
         "是多少",
     }
     score = sum(len(term) ** 2 for term in terms if term in content)
-    if any(
-        marker in query
-        for marker in ("最长", "最多", "几年")
-    ):
+    if any(marker in query for marker in ("最长", "最多", "几年")):
         decisive_topics = (
             "请假",
             "休学",
@@ -1704,16 +2257,13 @@ def _answer_relevance_score(content: str, query: str) -> int:
             "注册",
             "旷课",
         )
-        requested_topics = {
-            topic for topic in decisive_topics if topic in query
-        }
+        requested_topics = {topic for topic in decisive_topics if topic in query}
         same_topic = not requested_topics or any(
             topic in content for topic in requested_topics
         )
         if same_topic:
             if any(
-                marker in content
-                for marker in ("不得超过", "最长", "至多", "累计")
+                marker in content for marker in ("不得超过", "最长", "至多", "累计")
             ):
                 score += 500
             quantities = re.findall(
@@ -1741,8 +2291,7 @@ def _ensure_query_guardrails(
         and "不同楼层" not in answer
     ):
         additions.append(
-            "还要留意：不同楼层开放时间不同，晚间前往时请按具体"
-            "楼层的闭馆时间安排。"
+            "还要留意：不同楼层开放时间不同，晚间前往时请按具体楼层的闭馆时间安排。"
         )
     holiday_names = (
         "元旦",
@@ -1756,10 +2305,7 @@ def _ensure_query_guardrails(
     )
     if (
         any(name in query for name in holiday_names)
-        and any(
-            marker in evidence
-            for marker in ("放假", "调休", "国务院办公厅")
-        )
+        and any(marker in evidence for marker in ("放假", "调休", "国务院办公厅"))
         and not any(marker in answer for marker in ("学校校历", "教务通知"))
     ):
         additions.append(
@@ -1785,12 +2331,8 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
         )
         if provincial_processing_match:
             return provincial_processing_match.group(1)
-    if (
-        "申诉" in query
-        and any(
-            marker in query
-            for marker in ("没告诉", "未告知", "没有告知")
-        )
+    if "申诉" in query and any(
+        marker in query for marker in ("没告诉", "未告知", "没有告知")
     ):
         compact_uninformed_content = re.sub(r"\s+", "", content)
         uninformed_deadline_match = re.search(
@@ -1801,12 +2343,8 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
         )
         if uninformed_deadline_match:
             return uninformed_deadline_match.group(1)
-    if (
-        "退学警示" in query
-        and any(
-            marker in query
-            for marker in ("什么情况", "哪些情况", "条件", "会收到")
-        )
+    if "退学警示" in query and any(
+        marker in query for marker in ("什么情况", "哪些情况", "条件", "会收到")
     ):
         compact_warning_content = re.sub(r"\s+", "", content)
         warning_match = re.search(
@@ -1846,8 +2384,7 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
             )
         )
         lower_floor_requested = any(
-            marker in query
-            for marker in ("六层", "十二层", "6层", "12层")
+            marker in query for marker in ("六层", "十二层", "6层", "12层")
         )
         if upper_floor_requested:
             floor_match = re.search(
@@ -1876,10 +2413,7 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
     if (
         "申诉" in query
         and any(marker in query for marker in ("浙江省教育厅", "省级"))
-        and any(
-            marker in query
-            for marker in ("多久", "多少天", "期限", "什么时候")
-        )
+        and any(marker in query for marker in ("多久", "多少天", "期限", "什么时候"))
     ):
         compact_appeal_content = re.sub(r"\s+", "", content)
         provincial_appeal_match = re.search(
@@ -1894,14 +2428,8 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
     if (
         "申诉" in query
         and "学校" in query
-        and any(
-            marker in query
-            for marker in ("处理决定", "复查结论", "作出决定")
-        )
-        and any(
-            marker in query
-            for marker in ("多久", "多少天", "期限", "什么时候")
-        )
+        and any(marker in query for marker in ("处理决定", "复查结论", "作出决定"))
+        and any(marker in query for marker in ("多久", "多少天", "期限", "什么时候"))
     ):
         compact_appeal_content = re.sub(r"\s+", "", content)
         school_appeal_match = re.search(
@@ -1940,10 +2468,7 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
         )
         if registration_match:
             return registration_match.group(1)
-    if (
-        "请假" in query
-        and any(marker in query for marker in ("最长", "多久"))
-    ):
+    if "请假" in query and any(marker in query for marker in ("最长", "多久")):
         compact_leave_content = re.sub(r"\s+", "", content)
         leave_match = re.search(
             r"(最长请假时间不能超过四周。?)",
@@ -1951,12 +2476,8 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
         )
         if leave_match:
             return leave_match.group(1)
-    if (
-        "休学" in query
-        and any(
-            marker in query
-            for marker in ("最长", "最多", "多久", "期限", "几年")
-        )
+    if "休学" in query and any(
+        marker in query for marker in ("最长", "最多", "多久", "期限", "几年")
     ):
         compact_suspension_content = re.sub(r"\s+", "", content)
         suspension_match = re.search(
@@ -1992,8 +2513,7 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
     units = [
         re.sub(r"^#+\s*|^[-*]\s*", "", item.strip())
         for item in re.split(r"\n+|(?<=[。！？；])", content)
-        if item.strip()
-        and not re.match(r"^#{1,6}\s*", item.strip())
+        if item.strip() and not re.match(r"^#{1,6}\s*", item.strip())
     ]
     known_terms = (
         "元旦",
@@ -2027,11 +2547,7 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
 
     def score(unit: str) -> tuple[int, int]:
         exact = sum(len(term) ** 2 for term in query_terms if term in unit)
-        digit_bonus = sum(
-            4
-            for value in re.findall(r"\d{1,4}", query)
-            if value in unit
-        )
+        digit_bonus = sum(4 for value in re.findall(r"\d{1,4}", query) if value in unit)
         quantity_bonus = (
             30
             if any(marker in query for marker in ("多少", "几天", "多久"))
@@ -2066,9 +2582,8 @@ def _knowledge_answer_excerpt(content: str, query: str) -> str:
             ),
         )
         for query_markers, unit_pattern in expected_quantity_patterns:
-            if (
-                any(marker in query for marker in query_markers)
-                and re.search(unit_pattern, unit)
+            if any(marker in query for marker in query_markers) and re.search(
+                unit_pattern, unit
             ):
                 expected_unit_bonus += 80
         return (

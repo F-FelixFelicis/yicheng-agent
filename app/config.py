@@ -1,20 +1,16 @@
 from __future__ import annotations
 
 from functools import lru_cache
-import os
 from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 def _runtime_dir() -> Path:
-    """Return a writable runtime directory for local and Vercel execution."""
-    if os.getenv("VERCEL"):
-        return Path("/tmp") / "yicheng-agent"
+    """Return the writable runtime directory holding the SQLite databases."""
     return BASE_DIR / "runtime"
 
 
@@ -45,14 +41,20 @@ class Settings(BaseSettings):
     app_test_username: str = ""
     app_test_password: str = Field(default="", repr=False)
     app_auth_secret: str = Field(default="", repr=False)
-    app_access_hours: int = Field(default=8, ge=1, le=72)
+    app_credential_secret: str = Field(default="", repr=False)
+    app_access_hours: int = Field(default=720, ge=1, le=720)
+    # Keep API documentation private on the public site unless explicitly
+    # enabled for local development or an authenticated maintenance window.
+    app_docs_enabled: bool = False
 
     llm_enabled: bool = False
     llm_model: str = "qwen3.8-max"
+    # Ordered by measured latency among the models that actually return
+    # usable JSON; see reports/model_probe.json. Anything slower than the
+    # fallback budget in llm.py can never finish, so it does not belong here.
     llm_fallback_models: str = (
-        "deepseek-v4-flash-0731,glm-5.2-fast-preview,"
-        "qwen3.7-flash-2026-07-15,qwen3.6-plus,"
-        "qwen-plus-2025-12-01,glm-5.1,glm-5"
+        "qwen3.7-flash-2026-07-15,glm-5.2-fast-preview,"
+        "glm-5.2,deepseek-v4-pro-0813"
     )
     llm_base_url: str = ""
     llm_api_key: str = Field(default="", repr=False)
@@ -71,6 +73,14 @@ class Settings(BaseSettings):
     weather_api_key: str = Field(default="", repr=False)
     weather_timeout_seconds: float = Field(default=3, ge=0.5, le=30)
     weather_city_adcode: str = ""
+
+    hduhelp_api_base_url: str = "https://api.hduhelp.com"
+    hduhelp_timeout_seconds: float = Field(default=20, ge=2, le=60)
+
+    @property
+    def credential_secret(self) -> str:
+        """Return the server-only key used for external account tokens."""
+        return self.app_credential_secret or self.app_auth_secret
 
     @property
     def llm_models(self) -> list[str]:

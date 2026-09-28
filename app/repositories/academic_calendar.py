@@ -19,14 +19,47 @@ class AcademicCalendarRepository:
         self.database = database
         payload = json.loads(national_path.read_text(encoding="utf-8"))
         self._days = payload.get("days", {})
-        self._calendar_year = int(payload.get("calendar_year", 0))
+        self._school_makeup = payload.get("school_makeup_days", {})
+        raw_years = payload.get("calendar_years")
+        if isinstance(raw_years, list):
+            self._calendar_years = {int(value) for value in raw_years}
+        elif payload.get("calendar_year"):
+            self._calendar_years = {int(payload["calendar_year"])}
+        else:
+            self._calendar_years = set()
         self._verified_at = (
             date.fromisoformat(payload["verified_at"])
             if payload.get("verified_at")
             else None
         )
-        source = payload.get("source", {})
-        self._source_ref = source.get("url")
+        sources = payload.get("sources")
+        if isinstance(sources, list):
+            self._source_refs = {
+                int(source["year"]): source.get("url")
+                for source in sources
+                if isinstance(source, dict) and source.get("year")
+            }
+        else:
+            source = payload.get("source", {})
+            self._source_refs = {
+                year: source.get("url") for year in self._calendar_years
+            }
+
+    _WEEKDAY_NAMES = "一二三四五六日"
+
+    def _school_makeup_for(self, target_date: date) -> tuple[date, str] | None:
+        """Return the followed teaching day and its label, if published."""
+        raw = self._school_makeup.get(target_date.isoformat())
+        if not isinstance(raw, dict):
+            return None
+        try:
+            follows = date.fromisoformat(str(raw["follows"]))
+        except (KeyError, TypeError, ValueError):
+            return None
+        weekday_name = self._WEEKDAY_NAMES[follows.isoweekday() - 1]
+        return follows, (
+            f"补 {follows.month} 月 {follows.day} 日（周{weekday_name}）课程"
+        )
 
     def list_overrides(self, user_id: str) -> list[CalendarOverride]:
         with self.database.connect() as connection:
@@ -140,20 +173,41 @@ class AcademicCalendarRepository:
         target_date: date,
         client_overrides: list[CalendarOverrideCreate] | None = None,
     ) -> AcademicDayContext:
-        overrides = {
-            item.date: item
-            for item in self.list_overrides(user_id)
-        }
+        overrides = {item.date: item for item in self.list_overrides(user_id)}
         for item in client_overrides or []:
             overrides[item.date] = item
+        return self._resolve_context(
+            target_date=target_date,
+            overrides=overrides,
+        )
+
+    def resolve_range(
+        self,
+        *,
+        user_id: str,
+        start_date: date,
+        end_date: date,
+    ) -> list[AcademicDayContext]:
+        overrides = {item.date: item for item in self.list_overrides(user_id)}
+        day_count = (end_date - start_date).days
+        return [
+            self._resolve_context(
+                target_date=date.fromordinal(start_date.toordinal() + offset),
+                overrides=overrides,
+            )
+            for offset in range(day_count + 1)
+        ]
+
+    def _resolve_context(
+        self,
+        *,
+        target_date: date,
+        overrides: dict[date, CalendarOverride | CalendarOverrideCreate],
+    ) -> AcademicDayContext:
         override = overrides.get(target_date)
         national = self._days.get(target_date.isoformat())
         if override is not None:
-            day_type = (
-                national.get("type", "normal")
-                if national
-                else "normal"
-            )
+            day_type = national.get("type", "normal") if national else "normal"
             effective_weekday = {
                 "no_class": None,
                 "normal": target_date.isoweekday(),
@@ -176,10 +230,26 @@ class AcademicCalendarRepository:
                 label=national.get("name"),
                 effective_weekday=None,
                 source=DataSource.STRUCTURED,
-                source_ref=self._source_ref,
+                source_ref=self._source_refs.get(target_date.year),
                 verified_at=self._verified_at,
             )
         if national and national.get("type") == "adjusted_workday":
+            # The national calendar only says the day is worked; which day's
+            # timetable it follows is a school notice. Use ours when the school
+            # has published one, and keep waiting when it has not.
+            notice = self._school_makeup_for(target_date)
+            if notice is not None:
+                follows, label = notice
+                return AcademicDayContext(
+                    date=target_date,
+                    day_type="adjusted_workday",
+                    course_action="makeup",
+                    label=label,
+                    effective_weekday=follows.isoweekday(),
+                    source=DataSource.STRUCTURED,
+                    source_ref=self._source_refs.get(target_date.year),
+                    verified_at=self._verified_at,
+                )
             return AcademicDayContext(
                 date=target_date,
                 day_type="adjusted_workday",
@@ -187,10 +257,10 @@ class AcademicCalendarRepository:
                 label=national.get("name"),
                 effective_weekday=None,
                 source=DataSource.STRUCTURED,
-                source_ref=self._source_ref,
+                source_ref=self._source_refs.get(target_date.year),
                 verified_at=self._verified_at,
             )
-        if self._calendar_year and target_date.year != self._calendar_year:
+        if self._calendar_years and target_date.year not in self._calendar_years:
             return AcademicDayContext(
                 date=target_date,
                 day_type="unknown",

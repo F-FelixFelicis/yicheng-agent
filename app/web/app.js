@@ -1,4 +1,5 @@
 const accessTokenKey = "yicheng_access_token";
+const sessionModeKey = "yicheng_session_mode";
 const originalFetch = globalThis.fetch.bind(globalThis);
 globalThis.fetch = (resource, options = {}) => {
   const token = localStorage.getItem(accessTokenKey);
@@ -13,8 +14,7 @@ globalThis.fetch = (resource, options = {}) => {
 const $ = (selector) => document.querySelector(selector);
 const queryInput = $("#query");
 const submitButton = $("#submit");
-const resetButton = $("#reset");
-const modeSelect = $("#mode");
+const planningMode = "live";
 const timeline = $("#timeline");
 const planTitle = $("#plan-title");
 const resultSummary = $("#result-summary");
@@ -28,9 +28,14 @@ const resultDetails = $("#result-details");
 const resultConstraints = $("#result-constraints");
 const resultConstraintTotal = $("#result-constraint-total");
 const resultSources = $("#result-sources");
+const resultReminderCard = $("#result-reminder-card");
+const resultReminders = $("#result-reminders");
 const resultQuickActions = $("#result-quick-actions");
 const resultActionStatus = $("#result-action-status");
+const resultCandidateActions = $("#result-candidate-actions");
 const resultChangeSummary = $("#result-change-summary");
+const resultBackChat = $("#result-back-chat");
+const resultReopen = $("#result-reopen");
 const taskStatuses = $("#task-statuses");
 const answer = $("#answer");
 const conversationStream = $("#conversation-stream");
@@ -39,47 +44,44 @@ const warnings = $("#warnings");
 const freshness = $("#freshness");
 const health = $("#health");
 const saveState = $("#save-state");
-const demoButtons = $("#demo-buttons");
-const sidebarDemoButtons = $("#sidebar-demo-buttons");
 const execution = $("#execution");
 const constraints = $("#constraints");
 const adjustment = $("#adjustment");
 const diff = $("#diff");
 const insights = $("#insights");
-const debugContent = $("#debug-content");
 const clock = $("#clock");
 const memoryType = $("#memory-type");
 const memoryValue = $("#memory-value");
+const memoryValueSelect = $("#memory-value-select");
+const memoryLocationPair = $("#memory-location-pair");
+const memoryActivity = $("#memory-activity");
+const memoryLocation = $("#memory-location");
+const memoryCustomLabel = $("#memory-custom-label");
 const memorySave = $("#memory-save");
 const memoryList = $("#memory-list");
-const profileExport = $("#profile-export");
-const profileImportFile = $("#profile-import-file");
-const profileRestore = $("#profile-restore");
-const profileBackupState = $("#profile-backup-state");
 const personalizationToggle = $("#personalization-toggle");
 const personalizationReset = $("#personalization-reset");
 const personalizationState = $("#personalization-state");
-const timetableName = $("#timetable-name");
-const termStart = $("#term-start");
-const termEnd = $("#term-end");
-const timetableFile = $("#timetable-file");
-const timetableImport = $("#timetable-import");
-const timetableConfirm = $("#timetable-confirm");
+const preferenceCandidates = $("#preference-candidates");
 const timetableSummary = $("#timetable-summary");
-const timetableClear = $("#timetable-clear");
-const calendarDate = $("#calendar-date");
-const calendarAction = $("#calendar-action");
-const calendarWeekday = $("#calendar-weekday");
-const calendarLabel = $("#calendar-label");
-const calendarSave = $("#calendar-save");
-const calendarList = $("#calendar-list");
+const hduhelpToken = $("#hduhelp-token");
+const hduhelpConnect = $("#hduhelp-connect");
+const hduhelpDisconnect = $("#hduhelp-disconnect");
+const hduhelpSync = $("#hduhelp-sync");
+const hduhelpBadge = $("#hduhelp-badge");
+const hduhelpState = $("#hduhelp-state");
+const hduhelpConnectForm = $("#hduhelp-connect-form");
+const hduhelpSyncForm = $("#hduhelp-sync-form");
+const hduhelpDataSummary = $("#hduhelp-data-summary");
+const timetableTermControls = $("#timetable-term-controls");
+const timetableTermView = $("#timetable-term-view");
+const campusDataWorkspace = $("#campus-data-workspace");
 const campusName = $("#campus-name");
 const campusCity = $("#campus-city");
 const campusDiscover = $("#campus-discover");
 const campusReset = $("#campus-reset");
 const campusState = $("#campus-state");
 const campusSummary = $("#campus-summary");
-const weeklyDemoButtons = $("#weekly-demo-buttons");
 const weeklyState = $("#weekly-state");
 const weeklySummary = $("#weekly-summary");
 const weeklyGrid = $("#weekly-grid");
@@ -110,6 +112,16 @@ const accessGate = $("#access-gate");
 const loginForm = $("#login-form");
 const loginUsername = $("#login-username");
 const loginPassword = $("#login-password");
+const loginDisplayName = $("#login-display-name");
+const loginDisplayNameField = $("#login-display-name-field");
+const loginPasswordConfirm = $("#login-password-confirm");
+const loginPasswordConfirmField = $("#login-password-confirm-field");
+const loginUsernameLabel = $("#login-username-label");
+const loginSubmit = $("#login-submit");
+const accessTitle = $("#access-title");
+const accessDescription = $("#access-description");
+const authTabs = $(".access-tabs");
+const authViewButtons = document.querySelectorAll("[data-auth-view]");
 const loginMessage = $("#login-message");
 const logoutButton = $("#logout");
 const adjustmentPanel = $(".adjustment-panel");
@@ -118,7 +130,6 @@ const historyList = $("#history-list");
 const historyEmpty = $("#history-empty");
 const historyToggle = $("#history-toggle");
 const historyClose = $("#history-close");
-const newConversation = $("#new-conversation");
 const toolsSidebar = $("#tools-sidebar");
 const toolsToggle = $("#tools-toggle");
 const toolsClose = $("#tools-close");
@@ -138,12 +149,32 @@ const scheduleMonthView = $("#schedule-month-view");
 const schedulePrev = $("#schedule-prev");
 const scheduleToday = $("#schedule-today");
 const scheduleNext = $("#schedule-next");
+const scheduleAdd = $("#schedule-add");
+const scheduleClearDay = $("#schedule-clear-day");
+const scheduleEditor = $("#schedule-editor");
+const scheduleEditorForm = $("#schedule-editor-form");
+const scheduleEditorTitle = $("#schedule-editor-title");
+const scheduleEditorItemId = $("#schedule-editor-item-id");
+const scheduleEditorOriginalStart = $("#schedule-editor-original-start");
+const scheduleEditorKind = $("#schedule-editor-kind");
+const scheduleEditorName = $("#schedule-editor-name");
+const scheduleEditorDate = $("#schedule-editor-date");
+const scheduleEditorStart = $("#schedule-editor-start");
+const scheduleEditorEnd = $("#schedule-editor-end");
+const scheduleEditorLocation = $("#schedule-editor-location");
+const scheduleEditorState = $("#schedule-editor-state");
+const scheduleEditorDelete = $("#schedule-editor-delete");
+const scheduleEditorClose = $("#schedule-editor-close");
+const scheduleEditorCancel = $("#schedule-editor-cancel");
 const scheduleTabs = document.querySelectorAll("[data-schedule-view]");
 const viewButtons = document.querySelectorAll("[data-view]");
 const visualGrid = $(".visual-grid");
 const weeklyPanel = $(".weekly-panel");
 const agendaPanel = $(".agenda-panel");
 let activeWorkspaceView = "chat";
+let activeAccessMode = "";
+let activeAuthView = "bootstrap";
+let productEntryUsername = "";
 let scheduleViewMode = "day";
 let scheduleCursorDate = null;
 let lastAgendaData = null;
@@ -151,21 +182,24 @@ let activeConversationQuery = "";
 let activeConversationAnswer = "";
 let lastResultQuery = "";
 let lastResultData = null;
+let pendingPlanCandidate = null;
 let activePlanningNowOverride = null;
-const consoleUserId = getOrCreateLocalIdentity(
+let consoleUserId = getOrCreateLocalIdentity(
   "yicheng_user_id",
   "visitor",
 );
-const consoleThreadId = getOrCreateLocalIdentity(
+let consoleThreadId = getOrCreateLocalIdentity(
   "yicheng_thread_id",
   "thread",
 );
+const requestedThreadId = new URLSearchParams(location.search).get("thread_id");
+if (/^[A-Za-z0-9_-]{1,128}$/.test(requestedThreadId || "")) {
+  consoleThreadId = requestedThreadId;
+  localStorage.setItem("yicheng_thread_id", requestedThreadId);
+}
 let lastSuggestedActions = [];
-let lastDebugPayload = null;
 let serverClockBaseMs = null;
 let serverClockFetchedAtMs = null;
-let pendingTimetableImport = null;
-let pendingProfileBackup = null;
 let currentCampusProfile = null;
 const memorySnapshotKey = "yicheng_memory_snapshot";
 const timetableSnapshotKey = "yicheng_timetable_snapshot";
@@ -176,11 +210,13 @@ const campusSnapshotKey = "yicheng_campus_snapshot";
 const behaviorHistoryKey = "yicheng_behavior_history";
 const suggestionFeedbackKey = "yicheng_suggestion_feedback";
 const personalizationEnabledKey = "yicheng_personalization_enabled";
-const conversationHistoryKey = "yicheng_conversation_history";
 const shownReminderKey = "yicheng_shown_reminders";
 const reminderSettingsSnapshotKey = "yicheng_reminder_settings_snapshot";
 let currentReminderSettings = null;
 let reminderPollTimer = null;
+let serverConversationThreads = [];
+let loadedMemories = [];
+let editingMemoryKey = null;
 
 function readLocalSnapshot(key, fallback) {
   try {
@@ -192,6 +228,43 @@ function readLocalSnapshot(key, fallback) {
 
 function writeLocalSnapshot(key, value) {
   localStorage.setItem(key, JSON.stringify(value));
+}
+
+function resultSnapshotStorageKey(threadId = consoleThreadId) {
+  return `yicheng_result_${consoleUserId}_${threadId}`;
+}
+
+function cacheResultSnapshot(data) {
+  if (!data?.plan) return;
+  try {
+    sessionStorage.setItem(
+      resultSnapshotStorageKey(),
+      JSON.stringify({ data, query: lastResultQuery }),
+    );
+  } catch {
+    // The in-memory result remains available even when browser storage is full.
+  }
+}
+
+function restoreResultSnapshot(threadId = consoleThreadId) {
+  try {
+    const snapshot = JSON.parse(
+      sessionStorage.getItem(resultSnapshotStorageKey(threadId)) || "null",
+    );
+    if (!snapshot?.data?.plan) return false;
+    lastResultData = snapshot.data;
+    lastResultQuery = snapshot.query || "";
+    resultRequestText.textContent = lastResultQuery;
+    resultRequestInput.value = lastResultQuery;
+    resultRequest.hidden = false;
+    resultDetails.hidden = false;
+    renderPlanPanels(lastResultData);
+    renderSuggestedActions(lastResultData.suggested_actions || []);
+    if (resultReopen) resultReopen.hidden = false;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const dashboardIconPaths = {
@@ -218,47 +291,127 @@ function dashboardIcon(name, className = "") {
 
 function renderConversationHistory() {
   if (!historyList || !historyEmpty) return;
-  const items = readLocalSnapshot(conversationHistoryKey, [])
-    .filter((item) => item && item.query)
-    .slice(0, 24);
-  historyEmpty.hidden = items.length > 0;
-  historyList.innerHTML = items.map((item, index) => `
-    <button class="history-item" type="button" data-history-index="${index}" aria-label="打开历史对话：${escapeHtml(item.query)}">
-      <strong>${escapeHtml(item.query)}</strong>
-      <small>${escapeHtml(item.answer || "已生成计划")}</small>
-    </button>
+  historyEmpty.hidden = serverConversationThreads.length > 0;
+  historyList.innerHTML = serverConversationThreads.map((item) => `
+      <div class="history-entry ${item.parent_thread_id ? "history-branch" : ""}">
+        <a class="history-item ${item.id === consoleThreadId ? "active" : ""}" href="/?thread_id=${encodeURIComponent(item.id)}" data-thread-id="${escapeHtml(item.id)}" aria-label="打开对话：${escapeHtml(item.title || "未命名对话")}">
+          <strong>${escapeHtml(item.title || "未命名对话")}</strong>
+          <small>${item.parent_thread_id ? "分支 · " : ""}${escapeHtml(item.last_message || `${item.message_count || 0} 条消息`)}</small>
+        </a>
+        <button class="history-menu-trigger" type="button" data-thread-menu-toggle aria-label="更多对话操作" aria-haspopup="menu" aria-expanded="false">•••</button>
+        <div class="history-item-menu" role="menu" hidden>
+          <button type="button" role="menuitem" data-thread-rename="${escapeHtml(item.id)}" data-thread-title="${escapeHtml(item.title || "未命名对话")}">重命名</button>
+          <button type="button" role="menuitem" data-thread-delete="${escapeHtml(item.id)}" data-thread-title="${escapeHtml(item.title || "未命名对话")}">删除</button>
+        </div>
+      </div>
   `).join("");
 }
 
-function recordConversationHistory(query, answerText, responseData = null) {
-  const normalized = String(query || "").trim();
-  if (!normalized) return;
-  const current = readLocalSnapshot(conversationHistoryKey, [])
-    .filter((item) => item && item.query && item.query !== normalized);
-  current.unshift({
-    query: normalized,
-    answer: String(answerText || "").replace(/\s+/g, " ").slice(0, 120),
-    response: responseData || null,
-    created_at: new Date().toISOString(),
-  });
-  writeLocalSnapshot(conversationHistoryKey, current.slice(0, 24));
-  renderConversationHistory();
-}
-
-function appendConversationMessage(role, text) {
+function appendConversationMessage(role, text, { messageId = "" } = {}) {
   if (!conversationStream || !String(text || "").trim()) return;
   const isUser = role === "user";
   conversationStream.hidden = false;
   conversationStream.insertAdjacentHTML(
     "beforeend",
-    `<article class="conversation-message ${isUser ? "user-message" : "assistant-message"}">
-      <span class="message-avatar" aria-hidden="true">${isUser ? "你" : "易"}</span>
+    `<article class="conversation-message ${isUser ? "user-message" : "assistant-message"}" ${messageId ? `data-message-id="${escapeHtml(messageId)}"` : ""}>
+      ${isUser ? "" : '<img class="message-avatar assistant-message-avatar" src="/assets/yicheng-logo.png?v=20260821-1" alt="" aria-hidden="true" />'}
       <div class="message-body">
-        <p class="message-role">${isUser ? "你" : "易程智策"}</p>
+        ${isUser ? "" : '<p class="message-role">易程智策</p>'}
         <div class="message-content">${escapeHtml(String(text))}</div>
+        ${isUser && messageId ? `<button class="message-branch-action" type="button" data-branch-message="${escapeHtml(messageId)}">修改并新建分支</button>` : ""}
       </div>
     </article>`,
   );
+}
+
+function setConsoleThreadId(threadId) {
+  if (!threadId) return;
+  consoleThreadId = threadId;
+  localStorage.setItem("yicheng_thread_id", threadId);
+}
+
+function attachMessageIdsToCurrentTurn(data) {
+  const userMessage = [...(conversationStream?.querySelectorAll(".user-message") || [])]
+    .findLast((item) => !item.dataset.messageId);
+  if (userMessage && data?.user_message_id) {
+    userMessage.dataset.messageId = data.user_message_id;
+    userMessage.querySelector(".message-body")?.insertAdjacentHTML(
+      "beforeend",
+      `<button class="message-branch-action" type="button" data-branch-message="${escapeHtml(data.user_message_id)}">修改并新建分支</button>`,
+    );
+  }
+}
+
+async function loadConversationThreads() {
+  const response = await fetch(`/api/v1/users/${consoleUserId}/threads`);
+  const data = await response.json();
+  if (!response.ok) throw data;
+  serverConversationThreads = data;
+  localStorage.removeItem("yicheng_conversation_history");
+  renderConversationHistory();
+}
+
+async function renameConversationThread(threadId, currentTitle) {
+  const title = window.prompt("给这条对话起个名字", currentTitle || "未命名对话");
+  if (title === null || !title.trim() || title.trim() === currentTitle) return;
+  const response = await fetch(
+    `/api/v1/users/${consoleUserId}/threads/${encodeURIComponent(threadId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: title.trim() }),
+    },
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  await loadConversationThreads();
+}
+
+async function deleteConversationThread(threadId, title) {
+  if (!window.confirm(`确定删除“${title || "未命名对话"}”吗？\n课表、偏好、记忆和已加入日程不会删除。`)) return;
+  const response = await fetch(
+    `/api/v1/users/${consoleUserId}/threads/${encodeURIComponent(threadId)}`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) throw await response.json();
+  if (threadId === consoleThreadId) newConversation?.click();
+  await loadConversationThreads();
+}
+
+async function openConversationThread(threadId) {
+  const response = await fetch(
+    `/api/v1/users/${consoleUserId}/threads/${encodeURIComponent(threadId)}`,
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  setConsoleThreadId(threadId);
+  history.replaceState(
+    null,
+    "",
+    `/?thread_id=${encodeURIComponent(threadId)}`,
+  );
+  clearConversationStream();
+  const messages = data.messages || [];
+  const finalAssistant = messages.at(-1)?.role === "assistant"
+    ? messages.at(-1)
+    : null;
+  messages.slice(0, finalAssistant ? -1 : undefined).forEach((item) => {
+    appendConversationMessage(item.role, item.content, { messageId: item.id });
+  });
+  const finalUser = [...messages].reverse().find((item) => item.role === "user");
+  activeConversationQuery = finalUser?.content || "";
+  activeConversationAnswer = finalAssistant?.content || "";
+  lastResultQuery = activeConversationQuery;
+  queryInput.value = "";
+  setResultMode(false);
+  answer.textContent = finalAssistant?.content || "这条分支还没有回复。";
+  answer.classList.toggle("muted", !finalAssistant);
+  freshness.innerHTML = '<span class="source-tag">服务端对话记录</span>';
+  if (!restoreResultSnapshot(threadId) && resultReopen) {
+    resultReopen.hidden = true;
+  }
+  renderConversationHistory();
+  closeDrawers();
 }
 
 function clearConversationStream() {
@@ -276,7 +429,7 @@ function beginConversationTurn(query, { keepResultMode = false } = {}) {
   activeConversationQuery = String(query || "").trim();
   lastResultQuery = activeConversationQuery;
   activeConversationAnswer = "";
-  if (!keepResultMode) document.body.classList.remove("has-plan-result");
+  if (!keepResultMode) setResultMode(false);
   answer.textContent = "正在结合你的课表、时间和地点认真规划…";
   answer.classList.add("muted");
   assistantActions.innerHTML = "";
@@ -288,16 +441,9 @@ function completeConversationTurn(answerText) {
   activeConversationAnswer = String(answerText || "").trim();
 }
 
-function restoreConversationSnapshot(query, answerText) {
-  clearConversationStream();
-  appendConversationMessage("user", query);
-  activeConversationQuery = String(query || "").trim();
-  activeConversationAnswer = String(answerText || "").trim();
-}
-
 function moveToolPanelsIntoWorkspace() {
   if (!contentColumn) return;
-  [".timetable-panel", ".memory-panel", ".backup-panel", ".execution-panel"]
+  ["#campus-data-workspace", ".memory-panel", ".execution-panel"]
     .map((selector) => document.querySelector(selector))
     .filter(Boolean)
     .forEach((panel) => {
@@ -311,7 +457,7 @@ function setPanelHidden(panel, hidden) {
 
 function setActiveWorkspaceView(view = "chat") {
   const supported = new Set([
-    "chat", "schedule", "timetable", "preferences", "backup", "weekly-planner",
+    "chat", "schedule", "campus-data", "preferences", "weekly-planner",
   ]);
   activeWorkspaceView = supported.has(view) ? view : "chat";
   workspace?.setAttribute("data-active-view", activeWorkspaceView);
@@ -323,23 +469,26 @@ function setActiveWorkspaceView(view = "chat") {
   });
 
   const isChat = activeWorkspaceView === "chat";
+  const hasPlanResult = document.body.classList.contains("has-plan-result");
   const isSchedule = activeWorkspaceView === "schedule";
   const isWeeklyPlanner = activeWorkspaceView === "weekly-planner";
-  const isToolPage = ["timetable", "preferences", "backup"].includes(activeWorkspaceView);
+  const isCampusData = activeWorkspaceView === "campus-data";
+  const isToolPage = ["campus-data", "preferences"].includes(activeWorkspaceView);
+
+  conversationOutline?.classList.toggle("is-workspace-hidden", !isChat);
 
   setPanelHidden(composerColumn, !isChat);
   setPanelHidden(composerPanel, !isChat);
   setPanelHidden(quickAccess, !isChat);
   setPanelHidden(conversationStream, !isChat);
   setPanelHidden(assistantPanel, !isChat);
-  setPanelHidden(visualGrid, !isChat);
-  setPanelHidden(document.querySelector(".adjustment-panel"), !isChat);
+  setPanelHidden(visualGrid, !isChat || !hasPlanResult);
+  setPanelHidden(document.querySelector(".adjustment-panel"), !isChat || !hasPlanResult);
   setPanelHidden(schedulePanel, !isSchedule);
   setPanelHidden(agendaPanel, true);
   setPanelHidden(weeklyPanel, !isWeeklyPlanner);
-  setPanelHidden(document.querySelector(".timetable-panel"), activeWorkspaceView !== "timetable");
+  setPanelHidden(campusDataWorkspace, !isCampusData);
   setPanelHidden(document.querySelector(".memory-panel"), activeWorkspaceView !== "preferences");
-  setPanelHidden(document.querySelector(".backup-panel"), activeWorkspaceView !== "backup");
   setPanelHidden(document.querySelector(".execution-panel"), true);
   if (isSchedule) renderScheduleViews();
   if (isToolPage) closeDrawers();
@@ -381,19 +530,279 @@ function scheduleMonthEnd(rawDate) {
 }
 
 function scheduleItemsByDate() {
-  return (lastAgendaData?.items || []).reduce((result, item) => {
+  return (lastAgendaData?.items || []).filter(
+    (item) => item.kind !== "meal",
+  ).reduce((result, item) => {
     const date = agendaItemDate(item);
     (result[date] ||= []).push(item);
     return result;
   }, {});
 }
 
+function isAuthoritativeScheduleItem(item) {
+  // Locked is the item saying so itself. Reading only the source left a
+  // locked course that arrived inside a plan looking editable, offering
+  // an edit the server would refuse.
+  return (
+    item?.locked === true
+    || item?.source === "course"
+    || item?.source === "external"
+  );
+}
+
+function adjustableScheduleItemsForDate(date) {
+  return (lastAgendaData?.items || []).filter(
+    (item) => agendaItemDate(item) === date && !isAuthoritativeScheduleItem(item),
+  );
+}
+
+let scheduleCalendarContexts = {};
+
+const conversationOutline = document.createElement("section");
+conversationOutline.className = "conversation-outline";
+conversationOutline.id = "conversation-outline";
+conversationOutline.hidden = true;
+conversationOutline.innerHTML = `
+  <div class="conversation-outline-heading">
+    <strong>快速定位</strong>
+  </div>
+  <nav id="conversation-outline-list" aria-label="本次对话快速定位"></nav>`;
+document.body.append(conversationOutline);
+const conversationOutlineList = conversationOutline.querySelector("#conversation-outline-list");
+let conversationOutlineObserver;
+
+function setConversationOutlineOpen(open) {
+  conversationOutline.classList.toggle("is-open", open);
+  toolsToggle?.setAttribute("aria-expanded", String(open));
+}
+
+conversationOutline.addEventListener("click", (event) => {
+  if (
+    window.matchMedia("(max-width: 900px)").matches
+    && !conversationOutline.classList.contains("is-open")
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    setConversationOutlineOpen(true);
+  }
+});
+document.addEventListener("click", (event) => {
+  if (
+    conversationOutline.classList.contains("is-open")
+    && !conversationOutline.contains(event.target)
+    && event.target !== toolsToggle
+  ) setConversationOutlineOpen(false);
+});
+conversationOutline.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    setConversationOutlineOpen(false);
+    toolsToggle?.focus();
+  }
+});
+
+function conversationMessageLabel(message) {
+  const body = message.querySelector(".message-content, .message-bubble") || message;
+  const text = body.textContent.replace(/\s+/g, " ").trim();
+  return text.length > 34 ? `${text.slice(0, 34)}…` : text || "未命名提问";
+}
+
+function setActiveConversationOutline(messageId) {
+  conversationOutlineList.querySelectorAll("button").forEach((button) => {
+    const active = button.dataset.messageTarget === messageId;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  });
+}
+
+function syncConversationOutline() {
+  if (!conversationStream || !conversationOutlineList) return;
+  const messages = [...conversationStream.querySelectorAll(".conversation-message.user-message")];
+  const hasTurns = messages.length > 0;
+  conversationOutline.hidden = !hasTurns;
+  if (toolsToggle) toolsToggle.hidden = !hasTurns;
+  if (!hasTurns) setConversationOutlineOpen(false);
+  conversationOutlineList.innerHTML = messages.map((message, index) => {
+    const id = message.id || `conversation-turn-${index + 1}`;
+    message.id = id;
+    return `<button type="button" data-message-target="${escapeHtml(id)}"><strong>${escapeHtml(conversationMessageLabel(message))}</strong></button>`;
+  }).join("");
+  conversationOutlineList.querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => {
+      const target = document.getElementById(button.dataset.messageTarget);
+      if (!target) return;
+      if (document.body.classList.contains("has-plan-result")) {
+        returnToConversation();
+      }
+      window.requestAnimationFrame(() => {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.classList.add("is-located");
+        window.setTimeout(() => target.classList.remove("is-located"), 1200);
+      });
+      setActiveConversationOutline(target.id);
+      setConversationOutlineOpen(false);
+    });
+  });
+  if (messages.length) {
+    setActiveConversationOutline(messages[messages.length - 1].id);
+  }
+  conversationOutlineObserver?.disconnect();
+  conversationOutlineObserver = new IntersectionObserver((entries) => {
+    const visible = entries
+      .filter((entry) => entry.isIntersecting)
+      .sort((a, b) => Math.abs(a.boundingClientRect.top) - Math.abs(b.boundingClientRect.top));
+    if (visible[0]?.target?.id) setActiveConversationOutline(visible[0].target.id);
+  }, { rootMargin: "-28% 0px -55% 0px", threshold: 0 });
+  messages.forEach((message) => conversationOutlineObserver.observe(message));
+}
+
+if (conversationStream) {
+  new MutationObserver(syncConversationOutline).observe(conversationStream, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+  syncConversationOutline();
+}
+
+function scheduleCalendarBadge(date, includeName = false) {
+  const context = scheduleCalendarContexts[date];
+  if (!context || !["holiday", "adjusted_workday"].includes(context.day_type)) return "";
+  // Once the school notice resolves which day is being made up, the courses
+  // themselves say it — a leftover "补" badge only repeats a pending state
+  // that no longer exists.
+  if (context.course_action === "makeup") return "";
+  const holiday = context.day_type === "holiday";
+  const label = context.label || (holiday ? "法定节假日" : "待确认补课安排");
+  return `<span class="schedule-calendar-badge ${holiday ? "holiday" : "workday"}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><span class="schedule-calendar-badge-mark">${holiday ? "休" : "补"}</span>${includeName ? `<small>${escapeHtml(label)}</small>` : ""}</span>`;
+}
+
+function scheduleCalendarNotice(date) {
+  const context = scheduleCalendarContexts[date];
+  if (!context || !["holiday", "adjusted_workday"].includes(context.day_type)) return "";
+  if (context.course_action === "makeup") return "";
+  const holiday = context.day_type === "holiday";
+  return `<div class="schedule-calendar-notice ${holiday ? "holiday" : "workday"}">${scheduleCalendarBadge(date)}<span><strong>${escapeHtml(context.label || (holiday ? "法定节假日" : "调休工作日"))}</strong>${holiday ? "法定节假日，常规课程不执行；如杭助同步到特殊安排，仍以杭助记录为准" : "调休工作日已标注，实际补课课程以杭助同步结果为准"}</span></div>`;
+}
+
 function scheduleItemMarkup(item, compact = false) {
+  const immutable = isAuthoritativeScheduleItem(item);
+  const lockLabel = "锁定";
   return `
-    <article class="schedule-event ${escapeHtml(item.kind || "task")}" title="${escapeHtml(item.title || "日程")}">
-      <time>${escapeHtml(timePart(item.start_at))}${compact ? "" : ` — ${escapeHtml(timePart(item.end_at))}`}</time>
+    <article class="schedule-event ${escapeHtml(item.kind || "task")}" title="${escapeHtml(item.title || "日程")}${item.location_name ? ` · ${escapeHtml(item.location_name)}` : ""}">
+      <time>${escapeHtml(timePart(item.start_at))}—${escapeHtml(timePart(item.end_at))}</time>
       <div><strong>${escapeHtml(item.title || "未命名安排")}</strong>${compact ? "" : `<small>${escapeHtml(item.location_name || (item.kind === "travel" ? "通勤时间" : "个人安排"))}</small>`}</div>
+      ${compact ? "" : immutable
+        ? `<span class="schedule-event-lock" title="锁定安排，请到数据来源处修改">${lockLabel}</span>`
+        : `<button type="button" class="schedule-event-more" data-schedule-edit="${escapeHtml(item.id)}" aria-label="编辑${escapeHtml(item.title || "事件")}" title="调整时间或删除"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-4-4L4 16v4Z"></path><path d="m13.5 6.5 4 4"></path></svg></button>`}
     </article>`;
+}
+
+function openScheduleEditor(item = null) {
+  const selectedDate = scheduleCursorDate || shanghaiDateString();
+  scheduleEditorForm.reset();
+  scheduleEditorItemId.value = item?.id || "";
+  scheduleEditorOriginalStart.value = item?.start_at || "";
+  scheduleEditorKind.value = item?.kind || "task";
+  scheduleEditorName.value = item?.title || "";
+  scheduleEditorDate.value = item ? agendaItemDate(item) : selectedDate;
+  scheduleEditorStart.value = item ? timePart(item.start_at) : "09:00";
+  scheduleEditorEnd.value = item ? timePart(item.end_at) : "10:00";
+  scheduleEditorLocation.value = item?.location_name || "";
+  scheduleEditorTitle.textContent = item ? "调整事件" : "增加事件";
+  scheduleEditorDelete.hidden = !item;
+  scheduleEditorState.textContent = item
+    ? "这里只调整个人安排；固定课表和杭助预约不会被改动。"
+    : "事件名称和时间必填，地点可以不填。";
+  scheduleEditor.showModal();
+  scheduleEditorName.focus();
+}
+
+function scheduleDateTime(date, clock) {
+  return `${date}T${clock}:00+08:00`;
+}
+
+async function refreshVisibleSchedule() {
+  const start = scheduleViewMode === "month"
+    ? scheduleMonthStart(scheduleCursorDate)
+    : scheduleViewMode === "week"
+      ? scheduleWeekStart(scheduleCursorDate)
+      : scheduleCursorDate;
+  const end = scheduleViewMode === "month"
+    ? scheduleMonthEnd(scheduleCursorDate)
+    : scheduleViewMode === "week"
+      ? addWeeklyDays(start, 6)
+      : start;
+  await loadAgendaRange(start, end);
+}
+
+async function saveScheduleEditor() {
+  const startAt = scheduleDateTime(scheduleEditorDate.value, scheduleEditorStart.value);
+  const endAt = scheduleDateTime(scheduleEditorDate.value, scheduleEditorEnd.value);
+  if (new Date(endAt) <= new Date(startAt)) {
+    scheduleEditorState.textContent = "结束时间必须晚于开始时间。";
+    return;
+  }
+  const itemId = scheduleEditorItemId.value;
+  const payload = {
+    title: scheduleEditorName.value.trim(),
+    start_at: startAt,
+    end_at: endAt,
+    location_name: scheduleEditorLocation.value.trim() || null,
+    kind: scheduleEditorKind.value || "task",
+  };
+  if (itemId) payload.original_start_at = scheduleEditorOriginalStart.value;
+  const response = await fetch(
+    itemId
+      ? `/api/v1/users/${consoleUserId}/agenda/items/${encodeURIComponent(itemId)}`
+      : `/api/v1/users/${consoleUserId}/agenda/items`,
+    {
+      method: itemId ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  scheduleCursorDate = scheduleEditorDate.value;
+  scheduleEditor.close();
+  await refreshVisibleSchedule();
+}
+
+async function deleteScheduleEditorItem() {
+  const itemId = scheduleEditorItemId.value;
+  if (!itemId || !globalThis.confirm("确定删除这项个人安排吗？")) return;
+  const response = await fetch(
+    `/api/v1/users/${consoleUserId}/agenda/items/${encodeURIComponent(itemId)}`
+      + `?original_start_at=${encodeURIComponent(scheduleEditorOriginalStart.value)}`,
+    { method: "DELETE" },
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  scheduleEditor.close();
+  await refreshVisibleSchedule();
+}
+
+async function clearCurrentScheduleDay() {
+  const selectedDate = scheduleCursorDate || shanghaiDateString();
+  const adjustableItems = adjustableScheduleItemsForDate(selectedDate);
+  if (!adjustableItems.length) return null;
+  const confirmed = globalThis.confirm(
+    `确定清空 ${selectedDate} 的 ${adjustableItems.length} 项个人安排吗？杭助同步的固定安排会保留。`,
+  );
+  if (!confirmed) return null;
+  scheduleClearDay.disabled = true;
+  const response = await fetch(
+    `/api/v1/users/${consoleUserId}/agenda/day?target_date=${encodeURIComponent(selectedDate)}`,
+    { method: "DELETE" },
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  await refreshVisibleSchedule();
+  scheduleState.textContent = data.cleared_count
+    ? `已清空 ${data.cleared_count} 项，保留 ${data.preserved_count} 项杭助固定安排`
+    : "当天没有可清空的个人安排";
+  return data;
 }
 
 function renderScheduleViews() {
@@ -401,6 +810,7 @@ function renderScheduleViews() {
   const byDate = scheduleItemsByDate();
   const selected = scheduleCursorDate;
   const dayItems = (byDate[selected] || []).sort((a, b) => new Date(a.start_at) - new Date(b.start_at));
+  const adjustableDayItems = adjustableScheduleItemsForDate(selected);
   const today = shanghaiDateString();
   const startOfWeek = scheduleWeekStart(selected);
   const monthStart = scheduleMonthStart(selected);
@@ -411,9 +821,15 @@ function renderScheduleViews() {
 
   if (scheduleViewMode === "day") {
     schedulePeriodLabel.textContent = selected === today ? "今天" : `${selected.slice(5).replace("-", "月")}日`;
-    scheduleDayView.innerHTML = dayItems.length
+    scheduleDayView.innerHTML = scheduleCalendarNotice(selected) + (dayItems.length
       ? `<div class="schedule-day-timeline">${dayItems.map((item) => scheduleItemMarkup(item)).join("")}</div>`
-      : `<div class="schedule-empty"><strong>今天还没有固定安排</strong><span>可以在对话中告诉我想完成什么，或把时间留给休息和临时变化。</span></div>`;
+      : `<div class="schedule-empty"><strong>今天还没有固定安排</strong><span>可以在对话中告诉我想完成什么，或把时间留给休息和临时变化。</span></div>`);
+    scheduleDayView.querySelectorAll("[data-schedule-edit]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const item = dayItems.find((candidate) => candidate.id === button.dataset.scheduleEdit);
+        if (item) openScheduleEditor(item);
+      });
+    });
   }
   if (scheduleViewMode === "week") {
     const weekDates = Array.from({ length: 7 }, (_, index) => addWeeklyDays(startOfWeek, index));
@@ -423,7 +839,7 @@ function renderScheduleViews() {
       const dateValue = scheduleDateValue(date);
       const weekday = "一二三四五六日"[dateValue.getUTCDay() === 0 ? 6 : dateValue.getUTCDay() - 1];
       return `<section class="schedule-week-day ${date === today ? "is-today" : ""}">
-        <header><span>周${weekday}</span><strong>${date.slice(8)}<small>日</small></strong><em>${items.length ? `${items.length}项` : "空闲"}</em></header>
+        <header><span>周${weekday}</span><strong>${date.slice(8)}<small>日</small></strong><em>${items.length ? `${items.length}项` : "空闲"}</em>${scheduleCalendarBadge(date, true)}</header>
         <div>${items.length ? items.map((item) => scheduleItemMarkup(item, true)).join("") : `<p class="schedule-empty-mini">留作弹性时间</p>`}</div>
       </section>`;
     }).join("")}</div>`;
@@ -436,8 +852,10 @@ function renderScheduleViews() {
     for (let day = 1; day <= daysInMonth; day += 1) {
       const date = `${monthStart.slice(0, 8)}${String(day).padStart(2, "0")}`;
       const items = byDate[date] || [];
-      cells.push(`<button type="button" class="schedule-month-cell ${date === today ? "is-today" : ""} ${date === selected ? "is-selected" : ""}" data-schedule-date="${date}">
-        <span>${day}</span><small>${items.length ? `${items.length}项` : ""}</small><i>${items.slice(0, 3).map((item) => `<b class="${escapeHtml(item.kind || "task")}"></b>`).join("")}</i>
+      const calendarContext = scheduleCalendarContexts[date];
+      const pendingMakeup = calendarContext?.day_type === "adjusted_workday" && calendarContext?.course_action !== "makeup";
+      cells.push(`<button type="button" class="schedule-month-cell ${date === today ? "is-today" : ""} ${date === selected ? "is-selected" : ""} ${calendarContext?.day_type === "holiday" ? "is-holiday" : ""} ${pendingMakeup ? "is-workday" : ""}" data-schedule-date="${date}">
+        <span class="schedule-month-date"><span>${day}</span>${scheduleCalendarBadge(date)}</span><small>${items.length ? `${items.length}项` : calendarContext?.label ? escapeHtml(calendarContext.label) : ""}</small><i>${items.slice(0, 3).map((item) => `<b class="${escapeHtml(item.kind || "task")}"></b>`).join("")}</i>
       </button>`);
     }
     scheduleMonthView.innerHTML = `<div class="schedule-month-weekdays">${"一二三四五六日".split("").map((day) => `<span>周${day}</span>`).join("")}</div><div class="schedule-month-grid">${cells.join("")}</div>`;
@@ -453,6 +871,13 @@ function renderScheduleViews() {
   [scheduleDayView, scheduleWeekView, scheduleMonthView].forEach((panel) => {
     if (panel) panel.hidden = !panel.id.endsWith(`${scheduleViewMode}-view`);
   });
+  if (scheduleClearDay) {
+    scheduleClearDay.hidden = scheduleViewMode !== "day";
+    scheduleClearDay.disabled = scheduleViewMode !== "day" || adjustableDayItems.length === 0;
+    scheduleClearDay.title = adjustableDayItems.length
+      ? `清空 ${adjustableDayItems.length} 项个人安排，保留杭助固定安排`
+      : "当天没有可清空的个人安排";
+  }
   if (scheduleState) scheduleState.textContent = `${dayItems.length} 项安排`;
 }
 
@@ -471,6 +896,7 @@ function closeDrawers() {
   document.body.classList.remove("drawer-open");
   historyToggle?.setAttribute("aria-expanded", "false");
   toolsToggle?.setAttribute("aria-expanded", "false");
+  setConversationOutlineOpen(false);
   if (drawerBackdrop) drawerBackdrop.hidden = true;
 }
 
@@ -494,56 +920,155 @@ function openDrawer(sidebar, toggle) {
 function initializeWorkspaceNavigation() {
   moveToolPanelsIntoWorkspace();
   historyToggle?.addEventListener("click", () => openDrawer(historySidebar, historyToggle));
-  toolsToggle?.addEventListener("click", () => openDrawer(toolsSidebar, toolsToggle));
+  toolsToggle?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setConversationOutlineOpen(
+      !conversationOutline.classList.contains("is-open"),
+    );
+  });
   historyClose?.addEventListener("click", closeDrawers);
   toolsClose?.addEventListener("click", closeDrawers);
   drawerBackdrop?.addEventListener("click", closeDrawers);
 
-  newConversation?.addEventListener("click", () => {
-    activePlanningNowOverride = null;
-    setActiveWorkspaceView("chat");
-    setResultMode(false);
-    clearConversationStream();
-    queryInput.value = "";
-    answer.textContent = "把课程、自习、取快递、吃饭或运动告诉我，我会先判断能否全部完成；如果时间不够，也会说明原因并给你可选方案。";
-    answer.classList.add("muted");
-    assistantActions.innerHTML = "";
-    freshness.innerHTML = "";
-    closeDrawers();
-    queryInput.focus();
-  });
+  function closeHistoryMenus(exceptEntry = null) {
+    historyList?.querySelectorAll(".history-entry").forEach((entry) => {
+      if (entry === exceptEntry) return;
+      const trigger = entry.querySelector("[data-thread-menu-toggle]");
+      const menu = entry.querySelector(".history-item-menu");
+      if (trigger) trigger.setAttribute("aria-expanded", "false");
+      if (menu) menu.hidden = true;
+    });
+  }
 
   historyList?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-history-index]");
-    if (!button) return;
-    const items = readLocalSnapshot(conversationHistoryKey, [])
-      .filter((item) => item && item.query)
-      .slice(0, 24);
-    const item = items[Number(button.dataset.historyIndex)];
-    if (!item) return;
-    setActiveWorkspaceView("chat");
-    queryInput.value = item.query;
-    restoreConversationSnapshot(item.query, item.answer);
-    lastResultQuery = item.query;
-    historyList.querySelectorAll(".history-item").forEach((historyButton) => {
-      historyButton.classList.toggle("active", historyButton === button);
-    });
-    if (item.response?.plan) {
-      renderResponse(item.response);
-      closeDrawers();
+    const menuTrigger = event.target.closest("[data-thread-menu-toggle]");
+    if (menuTrigger) {
+      event.preventDefault();
+      event.stopPropagation();
+      const entry = menuTrigger.closest(".history-entry");
+      const menu = entry?.querySelector(".history-item-menu");
+      if (!entry || !menu) return;
+      const willOpen = menu.hidden;
+      closeHistoryMenus(entry);
+      menu.hidden = !willOpen;
+      menuTrigger.setAttribute("aria-expanded", String(willOpen));
+      if (willOpen) menu.querySelector("button")?.focus();
       return;
     }
-    setResultMode(false);
-    answer.textContent = item.answer || "这条历史对话没有保存回答摘要。";
-    answer.classList.toggle("muted", !item.answer);
-    assistantActions.innerHTML = "";
-    freshness.innerHTML = '<span class="source-tag">本机历史摘要</span>';
-    closeDrawers();
-    assistantPanel?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const renameButton = event.target.closest("[data-thread-rename]");
+    const deleteButton = event.target.closest("[data-thread-delete]");
+    if (renameButton || deleteButton) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeHistoryMenus();
+      const action = renameButton
+        ? renameConversationThread(
+          renameButton.dataset.threadRename,
+          renameButton.dataset.threadTitle,
+        )
+        : deleteConversationThread(
+          deleteButton.dataset.threadDelete,
+          deleteButton.dataset.threadTitle,
+        );
+      action.catch((error) => renderError(error));
+      return;
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".history-entry")) closeHistoryMenus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeHistoryMenus();
+  });
+
+  conversationStream?.addEventListener("click", (event) => {
+    const branchButton = event.target.closest("[data-branch-message]");
+    if (!branchButton) return;
+    const message = branchButton.closest(".conversation-message");
+    if (!message) return;
+    const existing = message.querySelector(".message-branch-editor");
+    if (existing) {
+      existing.remove();
+      branchButton.hidden = false;
+      return;
+    }
+    branchButton.hidden = true;
+    const original = message.querySelector(".message-content")?.textContent || "";
+    message.querySelector(".message-body")?.insertAdjacentHTML(
+      "beforeend",
+      `<form class="message-branch-editor">
+        <label>修改这条提问并从这里开始新分支</label>
+        <textarea maxlength="2000" required>${escapeHtml(original)}</textarea>
+        <div><button type="button" class="ghost" data-branch-cancel>取消</button><button type="submit" class="primary">创建分支</button></div>
+      </form>`,
+    );
+    message.querySelector(".message-branch-editor textarea")?.focus();
+  });
+
+  conversationStream?.addEventListener("click", (event) => {
+    const cancel = event.target.closest("[data-branch-cancel]");
+    if (!cancel) return;
+    const message = cancel.closest(".conversation-message");
+    message?.querySelector(".message-branch-editor")?.remove();
+    const action = message?.querySelector(".message-branch-action");
+    if (action) action.hidden = false;
+  });
+
+  conversationStream?.addEventListener("submit", async (event) => {
+    const form = event.target.closest(".message-branch-editor");
+    if (!form) return;
+    event.preventDefault();
+    const message = form.closest(".conversation-message");
+    const query = form.querySelector("textarea")?.value.trim();
+    const fromMessageId = message?.dataset.messageId;
+    if (!query || !fromMessageId || submitButton.disabled) return;
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    submit.textContent = "正在创建…";
+    setLoading(true);
+    try {
+      const response = await fetch(
+        `/api/v1/users/${consoleUserId}/threads/${encodeURIComponent(consoleThreadId)}/fork`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from_message_id: fromMessageId,
+            query,
+            mode: planningMode,
+            publish_to_agenda: false,
+            client_context: clientContextSnapshot(),
+          }),
+        },
+      );
+      const data = await response.json();
+      if (!response.ok) throw data;
+      setConsoleThreadId(data.branch.id);
+      await loadConversationThreads();
+      await openConversationThread(data.branch.id);
+      renderResponse(data.response);
+      saveState.textContent = "已保留原对话，并创建新的分支";
+      saveState.classList.add("saved");
+    } catch (error) {
+      renderError(error);
+      submit.disabled = false;
+      submit.textContent = "创建分支";
+    } finally {
+      setLoading(false);
+    }
   });
 
   viewButtons.forEach((button) => {
     button.addEventListener("click", () => {
+      if (
+        button.dataset.view === "chat"
+        && document.body.classList.contains("has-plan-result")
+      ) {
+        returnToConversation();
+        if (window.matchMedia("(max-width: 900px)").matches) closeDrawers();
+        return;
+      }
       if (button.dataset.scheduleMode) {
         scheduleViewMode = button.dataset.scheduleMode;
         updateScheduleTabs();
@@ -609,324 +1134,54 @@ function initializeWorkspaceNavigation() {
     const end = scheduleViewMode === "month" ? scheduleMonthEnd(scheduleCursorDate) : addWeeklyDays(start, 6);
     loadAgendaRange(start, end).catch((error) => renderDebug(error));
   });
+  scheduleAdd?.addEventListener("click", () => openScheduleEditor());
+  scheduleClearDay?.addEventListener("click", async () => {
+    try {
+      await clearCurrentScheduleDay();
+    } catch (error) {
+      renderDebug(error);
+      renderScheduleViews();
+      scheduleState.textContent = "清空失败，请稍后再试";
+    }
+  });
+  scheduleEditorClose?.addEventListener("click", () => scheduleEditor.close());
+  scheduleEditorCancel?.addEventListener("click", () => scheduleEditor.close());
+  scheduleEditorForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const submit = scheduleEditorForm.querySelector('[type="submit"]');
+    submit.disabled = true;
+    scheduleEditorState.textContent = "正在保存…";
+    try {
+      await saveScheduleEditor();
+    } catch (error) {
+      scheduleEditorState.textContent = error?.error?.message || "这项日程暂时没有保存成功。";
+      renderDebug(error);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  scheduleEditorDelete?.addEventListener("click", async () => {
+    scheduleEditorDelete.disabled = true;
+    scheduleEditorState.textContent = "正在删除…";
+    try {
+      await deleteScheduleEditorItem();
+    } catch (error) {
+      scheduleEditorState.textContent = error?.error?.message || "这项日程暂时没有删除成功。";
+      renderDebug(error);
+    } finally {
+      scheduleEditorDelete.disabled = false;
+    }
+  });
+  scheduleEditor?.addEventListener("click", (event) => {
+    if (event.target === scheduleEditor) scheduleEditor.close();
+  });
 
   setActiveWorkspaceView("chat");
 }
 
-function memoryBackupItems(items) {
-  return (items || []).slice(0, 100).map((item) => ({
-    category: item.category,
-    key: item.key,
-    label: item.label,
-    value: item.value,
-    enabled: item.enabled !== false,
-  }));
-}
-
-function timetableBackupValue(value) {
-  if (!value?.entries?.length) return null;
-  return {
-    name: value.timetable?.name || "我的课表",
-    term_start: value.timetable?.term_start || null,
-    term_end: value.timetable?.term_end || null,
-    enabled: value.timetable?.enabled !== false,
-    entries: value.entries.slice(0, 500).map((item) => ({
-      course_name: item.course_name,
-      weekday: item.weekday,
-      start_period: item.start_period,
-      end_period: item.end_period,
-      location: item.location || null,
-      weeks: item.weeks || [],
-    })),
-  };
-}
-
-function calendarBackupItems(items) {
-  return (items || []).slice(0, 366).map((item) => ({
-    date: item.date,
-    action: item.action,
-    replacement_weekday: item.replacement_weekday || null,
-    label: item.label || "学校校历调整",
-    source_ref: item.source_ref || null,
-  }));
-}
-
-async function buildPersonalDataBackup() {
-  const localMemories = readLocalSnapshot(memorySnapshotKey, []);
-  const localTimetable = readLocalSnapshot(timetableSnapshotKey, null);
-  const localCalendar = readLocalSnapshot(calendarSnapshotKey, []);
-  const localPlan = readLocalSnapshot(planSnapshotKey, null);
-  const query = new URLSearchParams({ thread_id: consoleThreadId });
-  let server = null;
-  try {
-    const response = await fetch(
-      `/api/v1/users/${consoleUserId}/profile?${query}`,
-    );
-    if (response.ok) server = await response.json();
-  } catch {
-    // A local backup must still be available during a temporary server outage.
-  }
-  return {
-    product: "yicheng-agent",
-    schema_version: "1.0",
-    exported_at: new Date().toISOString(),
-    user_id: consoleUserId,
-    thread_id: consoleThreadId,
-    memories: localMemories.length
-      ? memoryBackupItems(localMemories)
-      : server?.memories || [],
-    timetable: timetableBackupValue(localTimetable)
-      || server?.timetable
-      || null,
-    calendar_overrides: localCalendar.length
-      ? calendarBackupItems(localCalendar)
-      : server?.calendar_overrides || [],
-    reminder_settings: currentReminderSettings
-      || readLocalSnapshot(reminderSettingsSnapshotKey, null)
-      || server?.reminder_settings
-      || null,
-    current_plan: localPlan || server?.current_plan || null,
-    current_plan_published: Boolean(
-      (localPlan && localStorage.getItem(planPublishedKey) === localPlan.id)
-      || (!localPlan && server?.current_plan_published),
-    ),
-    client_state: {
-      memory_snapshot: localMemories,
-      timetable_snapshot: localTimetable,
-      calendar_snapshot: localCalendar,
-      plan_snapshot: localPlan,
-      campus_snapshot: readLocalSnapshot(campusSnapshotKey, null),
-      behavior_history: readLocalSnapshot(behaviorHistoryKey, []),
-      suggestion_feedback: readLocalSnapshot(suggestionFeedbackKey, {}),
-      personalization_enabled:
-        localStorage.getItem(personalizationEnabledKey) === "true",
-      shown_reminders: readLocalSnapshot(shownReminderKey, {}),
-      reminder_settings_snapshot: readLocalSnapshot(
-        reminderSettingsSnapshotKey,
-        null,
-      ),
-    },
-  };
-}
-
-function validatePersonalDataBackup(value) {
-  if (!value || typeof value !== "object") {
-    throw new Error("这不是有效的易程智策数据包。");
-  }
-  if (value.product !== "yicheng-agent" || value.schema_version !== "1.0") {
-    throw new Error("备份文件版本不受支持，请选择由易程智策导出的文件。");
-  }
-  const identityPattern = /^[A-Za-z0-9_-]+$/;
-  if (
-    typeof value.user_id !== "string"
-    || !identityPattern.test(value.user_id)
-    || value.user_id.length > 64
-    || typeof value.thread_id !== "string"
-    || !identityPattern.test(value.thread_id)
-    || value.thread_id.length > 128
-  ) {
-    throw new Error("备份文件中的用户标识不合法。");
-  }
-  if (!Array.isArray(value.memories) || value.memories.length > 100) {
-    throw new Error("备份文件中的长期记忆数量不合法。");
-  }
-  if (
-    value.timetable
-    && (
-      !Array.isArray(value.timetable.entries)
-      || value.timetable.entries.length > 500
-    )
-  ) {
-    throw new Error("备份文件中的课表数量不合法。");
-  }
-  if (
-    !Array.isArray(value.calendar_overrides)
-    || value.calendar_overrides.length > 366
-  ) {
-    throw new Error("备份文件中的校历调整数量不合法。");
-  }
-  return value;
-}
-
-function personalDataSummary(value) {
-  const courseCount = value.timetable?.entries?.length || 0;
-  const calendarCount = value.calendar_overrides?.length || 0;
-  const planLabel = value.current_plan ? "、1份当前计划" : "";
-  return (
-    `已识别 ${value.memories.length} 条长期记忆、${courseCount} 个课程时段、`
-    + `${calendarCount} 条校历调整${planLabel}。请确认后再恢复。`
-  );
-}
-
-profileExport.addEventListener("click", async () => {
-  profileExport.disabled = true;
-  profileExport.textContent = "正在整理个人数据…";
-  profileBackupState.className = "storage-note";
-  try {
-    const backup = await buildPersonalDataBackup();
-    const blob = new Blob(
-      [JSON.stringify(backup, null, 2)],
-      { type: "application/json;charset=utf-8" },
-    );
-    const link = document.createElement("a");
-    const date = shanghaiDateString();
-    link.href = URL.createObjectURL(blob);
-    link.download = `易程智策个人数据_${date}.json`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(link.href);
-    profileBackupState.textContent = (
-      "备份已经生成。文件不含密码、登录凭证或 API 密钥，请妥善保存。"
-    );
-    profileBackupState.classList.add("ready");
-  } catch (error) {
-    profileBackupState.textContent = (
-      error instanceof Error ? error.message : "个人数据暂时无法导出。"
-    );
-    profileBackupState.classList.add("error");
-    renderDebug(error);
-  } finally {
-    profileExport.disabled = false;
-    profileExport.textContent = "导出我的数据备份";
-  }
-});
-
-profileImportFile.addEventListener("change", async () => {
-  pendingProfileBackup = null;
-  profileRestore.hidden = true;
-  profileBackupState.className = "storage-note";
-  const file = profileImportFile.files?.[0];
-  if (!file) return;
-  if (file.size > 2_000_000) {
-    profileBackupState.textContent = "备份文件不能超过 2 MB。";
-    profileBackupState.classList.add("error");
-    return;
-  }
-  try {
-    const backup = validatePersonalDataBackup(
-      JSON.parse(await file.text()),
-    );
-    pendingProfileBackup = backup;
-    profileBackupState.textContent = personalDataSummary(backup);
-    profileBackupState.classList.add("ready");
-    profileRestore.hidden = false;
-  } catch (error) {
-    profileBackupState.textContent = (
-      error instanceof Error ? error.message : "备份文件无法读取。"
-    );
-    profileBackupState.classList.add("error");
-  }
-});
-
-profileRestore.addEventListener("click", async () => {
-  if (!pendingProfileBackup) return;
-  profileRestore.disabled = true;
-  profileRestore.textContent = "正在恢复个人数据…";
-  profileBackupState.className = "storage-note";
-  try {
-    const backup = pendingProfileBackup;
-    const response = await fetch(
-      `/api/v1/users/${backup.user_id}/profile/restore`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(backup),
-      },
-    );
-    const result = await response.json();
-    if (!response.ok) throw result;
-
-    localStorage.setItem("yicheng_user_id", backup.user_id);
-    localStorage.setItem("yicheng_thread_id", backup.thread_id);
-    const client = backup.client_state || {};
-    writeLocalSnapshot(
-      memorySnapshotKey,
-      client.memory_snapshot?.length
-        ? client.memory_snapshot
-        : backup.memories,
-    );
-    writeLocalSnapshot(
-      timetableSnapshotKey,
-      client.timetable_snapshot
-        || (
-          backup.timetable
-            ? {
-                timetable: {
-                  name: backup.timetable.name,
-                  term_start: backup.timetable.term_start,
-                  term_end: backup.timetable.term_end,
-                  enabled: backup.timetable.enabled,
-                },
-                entries: backup.timetable.entries,
-              }
-            : null
-        ),
-    );
-    writeLocalSnapshot(
-      calendarSnapshotKey,
-      client.calendar_snapshot?.length
-        ? client.calendar_snapshot
-        : backup.calendar_overrides,
-    );
-    writeLocalSnapshot(
-      planSnapshotKey,
-      client.plan_snapshot || backup.current_plan || null,
-    );
-    const restoredPlan = client.plan_snapshot || backup.current_plan || null;
-    if (backup.current_plan_published && restoredPlan?.id) {
-      localStorage.setItem(planPublishedKey, restoredPlan.id);
-    } else {
-      localStorage.removeItem(planPublishedKey);
-    }
-    writeLocalSnapshot(
-      campusSnapshotKey,
-      client.campus_snapshot || null,
-    );
-    writeLocalSnapshot(
-      behaviorHistoryKey,
-      client.behavior_history || [],
-    );
-    writeLocalSnapshot(
-      suggestionFeedbackKey,
-      client.suggestion_feedback || {},
-    );
-    localStorage.setItem(
-      personalizationEnabledKey,
-      String(client.personalization_enabled === true),
-    );
-    writeLocalSnapshot(
-      shownReminderKey,
-      client.shown_reminders || {},
-    );
-    writeLocalSnapshot(
-      reminderSettingsSnapshotKey,
-      client.reminder_settings_snapshot
-        || backup.reminder_settings
-        || null,
-    );
-    profileBackupState.textContent = (
-      `恢复完成：${result.memories_restored} 条记忆、`
-      + `${result.timetable_entries_restored} 个课程时段。`
-      + "页面即将刷新并重新汇总日程。"
-    );
-    profileBackupState.classList.add("ready");
-    setTimeout(() => globalThis.location.reload(), 900);
-  } catch (error) {
-    profileBackupState.textContent = error?.error?.message
-      || "个人数据暂时没有恢复成功，原有数据未被清除。";
-    profileBackupState.classList.add("error");
-    renderDebug(error);
-  } finally {
-    profileRestore.disabled = false;
-    profileRestore.textContent = "确认恢复到这台设备";
-  }
-});
-
 function clientContextSnapshot() {
   const memories = readLocalSnapshot(memorySnapshotKey, []);
   const timetableData = readLocalSnapshot(timetableSnapshotKey, null);
-  const calendarOverrides = readLocalSnapshot(calendarSnapshotKey, []);
   const previousPlan = readLocalSnapshot(planSnapshotKey, null);
   const campus = readLocalSnapshot(campusSnapshotKey, null);
   return {
@@ -946,13 +1201,7 @@ function clientContextSnapshot() {
         entries: timetableData.entries,
       }
       : null,
-    calendar_overrides: calendarOverrides.map((item) => ({
-      date: item.date,
-      action: item.action,
-      replacement_weekday: item.replacement_weekday || null,
-      label: item.label,
-      source_ref: item.source_ref || null,
-    })),
+    calendar_overrides: [],
     previous_plan: previousPlan,
     previous_plan_published: Boolean(
       previousPlan
@@ -998,7 +1247,7 @@ function renderCampus(campus, { isDefault = false } = {}) {
   campusSummary.classList.remove("muted");
   campusSummary.innerHTML = `
     <strong>${escapeHtml(campus.display_name)}</strong>
-    <span>已保存 ${locationCount} 个本校地点${
+    <span>${locationCount} 个本校地点${
       isDefault
         ? "，并已配置本校知识规则。"
         : "。地点可用于路线计算；开放时间、节次和制度仍需导入本校知识包。"
@@ -1078,26 +1327,131 @@ function getOrCreateLocalIdentity(storageKey, prefix) {
   return value;
 }
 
+const personalCacheKeys = [
+  "yicheng_conversation_history",
+  "yicheng_thread_id",
+  memorySnapshotKey,
+  timetableSnapshotKey,
+  planSnapshotKey,
+  planPublishedKey,
+  behaviorHistoryKey,
+  suggestionFeedbackKey,
+  personalizationEnabledKey,
+  shownReminderKey,
+  reminderSettingsSnapshotKey,
+];
+
+function clearLocalUserCache() {
+  personalCacheKeys.forEach((key) => localStorage.removeItem(key));
+}
+
+function setAuthView(view) {
+  activeAuthView = view;
+  authTabs.hidden = false;
+  const registering = view === "register";
+  authViewButtons.forEach((button) => {
+    button.classList.toggle("active", button.dataset.authView === view);
+  });
+  accessTitle.textContent = registering
+    ? "创建易程智策账号"
+    : "登录易程智策";
+  accessDescription.textContent = registering
+    ? "创建一次，手机和电脑登录后自动同步同一份个人数据。"
+    : "手机和电脑登录同一账号，课表、偏好、对话和日程自动同步。";
+  loginDisplayNameField.hidden = !registering;
+  loginPasswordConfirmField.hidden = !registering;
+  loginPasswordConfirm.required = registering;
+  loginPassword.autocomplete = registering ? "new-password" : "current-password";
+  loginUsernameLabel.textContent = "账号";
+  loginSubmit.textContent = registering ? "创建并登录" : "登录";
+  loginUsername.value = "";
+  loginPassword.value = "";
+  loginPasswordConfirm.value = "";
+  loginMessage.textContent = registering
+    ? "账号可使用学号、邮箱或自定义名称；密码至少 8 位。"
+    : "还没有账号可以直接创建。";
+}
+
+function setBootstrapView() {
+  activeAuthView = "bootstrap";
+  authTabs.hidden = true;
+  accessTitle.textContent = "进入易程智策";
+  accessDescription.textContent = "请先输入产品统一入口账号和密码。";
+  loginDisplayNameField.hidden = true;
+  loginPasswordConfirmField.hidden = true;
+  loginPasswordConfirm.required = false;
+  loginUsernameLabel.textContent = "产品账号";
+  loginUsername.value = productEntryUsername;
+  loginPassword.value = "";
+  loginPassword.autocomplete = "current-password";
+  loginSubmit.textContent = "继续";
+  loginMessage.textContent = "验证后可登录个人账号，或直接进入共享测试空间。";
+}
+
+authViewButtons.forEach((button) => {
+  button.addEventListener("click", async () => {
+    if (button.dataset.authView !== "test") {
+      setAuthView(button.dataset.authView);
+      return;
+    }
+    button.disabled = true;
+    loginMessage.textContent = "正在进入共享测试空间…";
+    try {
+      const response = await fetch("/api/v1/auth/test-session", { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw data;
+      const previousUserId = localStorage.getItem("yicheng_user_id");
+      if (previousUserId !== data.user_id) clearLocalUserCache();
+      localStorage.setItem(accessTokenKey, data.access_token);
+      localStorage.setItem(sessionModeKey, data.session_mode);
+      localStorage.setItem("yicheng_user_id", data.user_id);
+      globalThis.location.reload();
+    } catch (error) {
+      loginMessage.textContent = error?.error?.message || "测试空间暂时无法进入，请稍后重试。";
+      button.disabled = false;
+    }
+  });
+});
+
 async function initializeAccess() {
   try {
     const response = await fetch("/api/v1/auth/status");
     const status = await response.json();
     if (!status.enabled) {
+      activeAccessMode = "local";
       accessGate.hidden = true;
       logoutButton.hidden = true;
       return true;
     }
-    if (status.authenticated) {
+    productEntryUsername = status.test_username || "";
+    if (status.authenticated && ["test", "normal"].includes(status.session_mode)) {
+      activeAccessMode = status.session_mode;
+      const previousUserId = localStorage.getItem("yicheng_user_id");
+      if (previousUserId && previousUserId !== status.user_id) clearLocalUserCache();
+      consoleUserId = status.user_id;
+      localStorage.setItem("yicheng_user_id", status.user_id);
+      localStorage.setItem(sessionModeKey, activeAccessMode);
+      if (!localStorage.getItem("yicheng_thread_id")) {
+        consoleThreadId = getOrCreateLocalIdentity("yicheng_thread_id", "thread");
+      }
       accessGate.hidden = true;
       logoutButton.hidden = false;
+      logoutButton.textContent = status.account_name
+        ? `${status.account_name} · 退出`
+        : "退出";
       return true;
     }
+    if (status.authenticated && status.session_mode === "bootstrap") {
+      activeAccessMode = "bootstrap";
+      localStorage.setItem(sessionModeKey, "bootstrap");
+      setAuthView("login");
+      accessGate.hidden = false;
+      logoutButton.hidden = true;
+      return false;
+    }
     localStorage.removeItem(accessTokenKey);
-    loginUsername.value = status.test_username || "";
-    loginPassword.value = "";
-    loginMessage.textContent = status.configured
-      ? "请输入参赛材料中提供的测试账号和密码。"
-      : "测试入口尚未完成安全配置，请联系项目负责人。";
+    localStorage.removeItem(sessionModeKey);
+    setBootstrapView();
     accessGate.hidden = false;
     logoutButton.hidden = true;
     return false;
@@ -1110,28 +1464,56 @@ async function initializeAccess() {
 
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  loginMessage.textContent = "正在验证测试账号…";
-  const response = await fetch("/api/v1/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      username: loginUsername.value.trim(),
-      password: loginPassword.value,
-    }),
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    loginMessage.textContent = data?.error?.message || "登录没有成功。";
+  if (activeAuthView === "register" && loginPassword.value !== loginPasswordConfirm.value) {
+    loginMessage.textContent = "两次输入的密码不一致。";
     return;
   }
-  localStorage.setItem(accessTokenKey, data.access_token);
-  globalThis.location.reload();
+  loginSubmit.disabled = true;
+  loginMessage.textContent = activeAuthView === "bootstrap"
+    ? "正在验证产品入口…"
+    : activeAuthView === "register" ? "正在创建账号…" : "正在登录…";
+  const endpoint = activeAuthView === "bootstrap"
+    ? "/api/v1/auth/login"
+    : activeAuthView === "register"
+      ? "/api/v1/auth/register"
+      : "/api/v1/auth/account/login";
+  const payload = {
+    username: loginUsername.value.trim(),
+    password: loginPassword.value,
+  };
+  if (activeAuthView === "register") payload.display_name = loginDisplayName.value.trim() || null;
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) throw data;
+    const previousUserId = localStorage.getItem("yicheng_user_id");
+    if (data.user_id && previousUserId && previousUserId !== data.user_id) clearLocalUserCache();
+    localStorage.setItem(accessTokenKey, data.access_token);
+    localStorage.setItem(sessionModeKey, data.session_mode);
+    if (data.user_id) localStorage.setItem("yicheng_user_id", data.user_id);
+    globalThis.location.reload();
+  } catch (error) {
+    loginMessage.textContent = error?.error?.message || "登录没有成功，请稍后重试。";
+    loginSubmit.disabled = false;
+  }
 });
 
 logoutButton.addEventListener("click", () => {
   localStorage.removeItem(accessTokenKey);
+  localStorage.removeItem(sessionModeKey);
+  localStorage.removeItem("yicheng_user_id");
+  clearLocalUserCache();
   globalThis.location.reload();
 });
+
+function configureSessionWorkspace() {
+  const mode = activeAccessMode || localStorage.getItem(sessionModeKey);
+  return { mode, onboarding: false };
+}
 
 const sourceLabels = {
   user: "用户提供",
@@ -1152,67 +1534,65 @@ const memoryDefinitions = {
   },
   walking_speed: {
     label: "步行节奏",
-    placeholder: "慢、正常或快",
+    control: "select",
+    options: [["slow", "慢"], ["normal", "正常"], ["fast", "快"]],
     category: "preference",
   },
   transport_mode: {
     label: "常用出行方式",
-    placeholder: "步行、自行车或电瓶车",
+    control: "select",
+    options: [["walk", "步行"], ["bicycle", "自行车"], ["electrobike", "电瓶车"]],
     category: "preference",
   },
   avoid_congestion: {
     label: "偏好错峰通勤",
-    placeholder: "是或否",
+    control: "select",
+    options: [["true", "是"], ["false", "否"]],
     category: "preference",
   },
-  avoid_rain: {
-    label: "避雨偏好",
-    placeholder: "是或否",
+  schedule_pace: {
+    label: "日程节奏",
+    control: "select",
+    options: [["relaxed", "宽松"], ["balanced", "正常"], ["compact", "紧凑"]],
     category: "preference",
   },
-  avoid_tight_schedule: {
-    label: "避免行程太紧",
-    placeholder: "是或否",
-    category: "preference",
-  },
-  preferred_locations: {
-    label: "常用地点",
-    placeholder: "例如：图书馆、东操场",
+  activity_location: {
+    label: "事项地点偏好",
+    control: "location_pair",
     category: "preference",
   },
   preferred_study_period: {
     label: "高效学习时段",
-    placeholder: "上午、下午或晚上",
+    control: "select",
+    options: [["morning", "上午"], ["afternoon", "下午"], ["evening", "晚上"]],
     category: "habit",
   },
   preferred_study_location: {
-    label: "常用自习地点",
-    placeholder: "例如：图书馆六层",
+    label: "自习地点",
+    placeholder: "例如：图书馆12层",
     category: "preference",
   },
-  usual_bedtime: {
-    label: "常用就寝时间",
-    placeholder: "例如：23:30",
-    category: "habit",
-  },
-  usual_wake_time: {
-    label: "常用起床时间",
-    placeholder: "例如：07:00",
-    category: "habit",
-  },
-  sleep_goal_hours: {
-    label: "希望睡眠时长",
-    placeholder: "例如：7.5小时",
-    category: "preference",
-  },
-  weekly_daily_focus_limit_min: {
-    label: "每日自主安排上限",
-    placeholder: "例如：180分钟",
+  custom_note: {
+    label: "自定义偏好",
+    placeholder: "填写这项偏好的具体内容",
+    control: "custom",
     category: "preference",
   },
 };
+const retiredMemoryKeys = new Set([
+  "avoid_rain",
+  "avoid_tight_schedule",
+  "preferred_locations",
+  "weekly_daily_focus_limit_min",
+  "usual_lunch_time",
+  "usual_dinner_time",
+  "usual_bedtime",
+  "usual_wake_time",
+  "sleep_goal_hours",
+]);
 
 function behaviorTopic(title) {
+  const normalizedTitle = String(title || "").replace(/\s+/g, "").slice(0, 40);
   const definitions = [
     ["study", "自习", ["自习", "学习", "复习", "阅读"]],
     ["exercise", "运动", ["跑步", "运动", "健身", "锻炼"]],
@@ -1220,8 +1600,10 @@ function behaviorTopic(title) {
     ["parcel", "取快递", ["快递", "取件", "驿站"]],
   ];
   return definitions.find(([, , markers]) =>
-    markers.some((marker) => title.includes(marker))
-  ) || null;
+    markers.some((marker) => normalizedTitle.includes(marker))
+  ) || (normalizedTitle
+    ? [`custom:${normalizedTitle}`, normalizedTitle, [normalizedTitle]]
+    : null);
 }
 
 function roundedHalfHour(value) {
@@ -1247,7 +1629,12 @@ function recordBehaviorHistory(data) {
     .filter((item) => item.item_type === "task")
     .flatMap((item) => {
       const topic = behaviorTopic(item.title || "");
-      if (!topic || item.reason === "固定或用户锁定任务") return [];
+      if (
+        !topic
+        || item.locked
+        || item.reason === "固定或用户锁定任务"
+        || ["course", "external"].includes(item.source)
+      ) return [];
       const [, taskTitle] = topic;
       const start = timePart(item.start_at);
       return [{
@@ -1325,16 +1712,129 @@ function personalizationSnapshot() {
   };
 }
 
+function locationPreferenceCandidates() {
+  const feedback = readLocalSnapshot(suggestionFeedbackKey, {});
+  const savedLocations = new Set(
+    loadedMemories
+      .filter((item) => item.key === "activity_location" && item.enabled)
+      .flatMap((item) => normalizeActivityLocations(item.value))
+      .map((item) => `${item.activity}|${item.location}`),
+  );
+  const groups = new Map();
+  readLocalSnapshot(behaviorHistoryKey, []).forEach((item) => {
+    if (!item.task_title || !item.location_name) return;
+    if (
+      currentCampusProfile?.campus_id
+      && item.campus_id
+      && item.campus_id !== currentCampusProfile.campus_id
+    ) return;
+    const key = [
+      item.campus_id || "current",
+      item.topic,
+      item.location_name,
+    ].join("|");
+    if (!groups.has(key)) groups.set(key, new Map());
+    groups.get(key).set(item.date, item);
+  });
+  return [...groups.entries()].flatMap(([key, byDate]) => {
+    const values = [...byDate.values()];
+    const candidate = values[0];
+    if (
+      values.length < 3
+      || savedLocations.has(`${candidate.task_title}|${candidate.location_name}`)
+      || feedback[`preference:${key}`]?.dismissed
+    ) return [];
+    return [{
+      key,
+      task_title: candidate.task_title,
+      location_name: candidate.location_name,
+      occurrences: values.length,
+    }];
+  }).sort((left, right) => right.occurrences - left.occurrences);
+}
+
+async function acceptLocationPreference(candidate) {
+  const existing = loadedMemories.find((item) => item.key === "activity_location");
+  const value = mergeActivityLocations(existing?.value, [{
+    activity: candidate.task_title,
+    location: candidate.location_name,
+  }]);
+  const response = await fetch(`/api/v1/users/${consoleUserId}/memories`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      category: "preference",
+      key: "activity_location",
+      label: "事项地点偏好",
+      value,
+      enabled: true,
+    }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw data;
+  const current = readLocalSnapshot(memorySnapshotKey, []);
+  writeLocalSnapshot(memorySnapshotKey, [
+    data,
+    ...current.filter((item) => item.key !== data.key),
+  ]);
+  await loadMemories();
+  renderPersonalizationState();
+}
+
+function renderPreferenceCandidates(enabled) {
+  if (!preferenceCandidates) return;
+  const candidates = enabled ? locationPreferenceCandidates() : [];
+  preferenceCandidates.hidden = candidates.length === 0;
+  preferenceCandidates.innerHTML = candidates.map((candidate, index) => `
+    <article class="preference-candidate">
+      <div>
+        <strong>把“${escapeHtml(candidate.task_title)}”的常用地点设为“${escapeHtml(candidate.location_name)}”吗？</strong>
+        <small>同类对话安排已在 ${candidate.occurrences} 个不同日期采用该地点。确认保存后，地点未说明时优先使用。</small>
+      </div>
+      <div class="preference-candidate-actions">
+        <button type="button" data-preference-accept="${index}">设为偏好</button>
+        <button type="button" data-preference-dismiss="${index}">暂不设置</button>
+      </div>
+    </article>
+  `).join("");
+  preferenceCandidates.querySelectorAll("[data-preference-accept]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const candidate = candidates[Number(button.dataset.preferenceAccept)];
+      if (!candidate) return;
+      button.disabled = true;
+      try {
+        await acceptLocationPreference(candidate);
+      } catch (error) {
+        renderDebug(error);
+        personalizationState.textContent = "偏好暂时没有保存成功，请稍后再试。";
+        button.disabled = false;
+      }
+    });
+  });
+  preferenceCandidates.querySelectorAll("[data-preference-dismiss]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const candidate = candidates[Number(button.dataset.preferenceDismiss)];
+      if (!candidate) return;
+      const feedback = readLocalSnapshot(suggestionFeedbackKey, {});
+      feedback[`preference:${candidate.key}`] = { dismissed: true };
+      writeLocalSnapshot(suggestionFeedbackKey, feedback);
+      renderPersonalizationState();
+    });
+  });
+}
+
 function renderPersonalizationState() {
   const enabled = localStorage.getItem(personalizationEnabledKey) === "true";
   const patterns = buildBehaviorPatterns();
+  const candidates = enabled ? locationPreferenceCandidates() : [];
   personalizationToggle.checked = enabled;
-  personalizationReset.hidden = patterns.length === 0;
+  personalizationReset.hidden = patterns.length === 0 && candidates.length === 0;
   personalizationState.textContent = enabled
-    ? patterns.length
-      ? `已开启，发现 ${patterns.length} 个稳定习惯；只询问，不会自动加入。`
-      : "已开启；同类行为在不同日期出现至少3次后，才会形成建议。"
+    ? patterns.length || candidates.length
+      ? `已开启，发现 ${patterns.length} 个稳定习惯、${candidates.length} 个待确认偏好。`
+      : "已开启；同类对话安排在不同日期采用相同地点3次后，才会形成建议。"
     : "当前关闭。历史仍保存在本机，开启后才会用于生成建议。";
+  renderPreferenceCandidates(enabled);
 }
 
 personalizationToggle.addEventListener("change", () => {
@@ -1371,6 +1871,16 @@ function timePart(value) {
   }).format(new Date(value));
 }
 
+function formatDuration(minutes) {
+  const total = Math.max(0, Math.round(Number(minutes) || 0));
+  const hours = Math.floor(total / 60);
+  const remainder = total % 60;
+  const parts = [];
+  if (hours) parts.push(`${hours}小时`);
+  if (remainder || !parts.length) parts.push(`${remainder}分钟`);
+  return parts.join("");
+}
+
 function renderClock() {
   if (serverClockBaseMs === null || serverClockFetchedAtMs === null) return;
   const current = new Date(
@@ -1389,12 +1899,27 @@ function renderClock() {
 }
 
 function renderTimeline(data) {
-  const items = data.plan?.items || [];
+  const items = [...(data.plan?.items || [])].filter(
+    (item) => !["meal", "buffer"].includes(item.item_type),
+  ).sort(
+    (left, right) => (
+      new Date(left.start_at).getTime() - new Date(right.start_at).getTime()
+      || new Date(left.end_at).getTime() - new Date(right.end_at).getTime()
+    ),
+  );
   const locationNames = data.location_names || {};
-  const changes = data.plan_diff || [];
+  const hiddenMealTaskIds = new Set([
+    ...(data.plan?.items || []),
+    ...(data.previous_plan?.items || []),
+  ].filter((item) => item.item_type === "meal").map((item) => item.task_id));
+  const changes = (data.plan_diff || []).filter(
+    (change) => !hiddenMealTaskIds.has(change.task_id),
+  );
   const changesByTask = new Map(
     changes.map((change) => [change.task_id, change]),
   );
+  const removalOnly = changes.length > 0
+    && changes.every((change) => change.change_type === "removed");
   if (resultChangeSummary) {
     const hasPreviousPlan = Boolean(data.previous_plan);
     const previousTravel = data.previous_plan?.metrics?.travel_minutes || 0;
@@ -1418,20 +1943,20 @@ function renderTimeline(data) {
         <small>${before} → ${after}</small>
       </span>`;
     });
-    if (travelDelta) {
+    if (travelDelta && !removalOnly) {
       changeCards.push(`<span class="result-change-chip travel-change">
         <b>通勤时间</b>
-        <em>${travelDelta < 0 ? "减少" : "增加"}${Math.abs(travelDelta)}分钟</em>
-        <small>${previousTravel}分钟 → ${currentTravel}分钟</small>
+        <em>${travelDelta < 0 ? "减少" : "增加"}${formatDuration(Math.abs(travelDelta))}</em>
+        <small>${formatDuration(previousTravel)} → ${formatDuration(currentTravel)}</small>
       </span>`);
     }
-    if (waitingDelta) {
+    if (waitingDelta && !removalOnly) {
       const previousWaiting = planIdleMinutes(data.previous_plan);
       const currentWaiting = planIdleMinutes(data.plan);
       changeCards.push(`<span class="result-change-chip waiting-change">
         <b>等待空档</b>
-        <em>${waitingDelta < 0 ? "减少" : "增加"}${Math.abs(waitingDelta)}分钟</em>
-        <small>${previousWaiting}分钟 → ${currentWaiting}分钟</small>
+        <em>${waitingDelta < 0 ? "减少" : "增加"}${formatDuration(Math.abs(waitingDelta))}</em>
+        <small>${formatDuration(previousWaiting)} → ${formatDuration(currentWaiting)}</small>
       </span>`);
     }
     resultChangeSummary.innerHTML = changeCards.length
@@ -1456,20 +1981,14 @@ function renderTimeline(data) {
       const title = isTravel
         ? travelModeLabels[item.travel_mode] || "通勤"
         : item.title;
-      const location = item.location_id
+      const location = item.location_raw || (item.location_id
         ? locationNames[item.location_id] || "地点待确认"
-        : "";
-      const duration = Math.max(
-        0,
-        Math.round((new Date(item.end_at) - new Date(item.start_at)) / 60000),
-      );
+        : "地点未设置");
       const reason = isTravel
         ? item.congestion_delay_min > 0
-          ? `${item.source === "live_api" ? "高德返回" : "校园路线基准"} ${item.base_duration_min} 分钟，高峰额外预留 ${item.congestion_delay_min} 分钟`
-          : `已按所选出行方式预留 ${duration} 分钟`
-        : item.reason === "固定或用户锁定任务"
-          ? "这是你明确给出的固定安排"
-          : "已结合优先级、通勤和可用时间安排";
+          ? "高峰拥挤"
+          : ""
+        : "";
       const itemIcon = isTravel
         ? "travel"
         : title.includes("图书馆") || title.includes("学习") || title.includes("自习")
@@ -1481,7 +2000,7 @@ function renderTimeline(data) {
                : "calendar";
       const change = isTravel ? null : changesByTask.get(item.task_id);
       return `
-        <div class="timeline-item ${isTravel ? "travel" : ""} ${change ? `has-change ${escapeHtml(change.change_type)}` : ""}">
+        <div class="timeline-item ${isTravel ? "travel" : ""} ${isTravel && item.congestion_delay_min > 0 ? "congested" : ""} ${change ? `has-change ${escapeHtml(change.change_type)}` : ""}">
           <div class="time">${timePart(item.start_at)}—${timePart(item.end_at)}</div>
           <div class="rail"><span></span></div>
           <div class="content">
@@ -1490,7 +2009,7 @@ function renderTimeline(data) {
             ${change ? `<span class="timeline-change-badge">${escapeHtml(change.summary)}</span>` : ""}
             ${location ? `<small>${escapeHtml(location)}</small>` : ""}
             ${change?.before_start ? `<small class="timeline-before-time">原计划 ${timePart(change.before_start)}—${timePart(change.before_end)}</small>` : ""}
-            <p>${escapeHtml(reason)}</p>
+            ${reason ? `<p>${escapeHtml(reason)}</p>` : ""}
           </div>
         </div>`;
     }).join("")
@@ -1500,13 +2019,31 @@ function renderTimeline(data) {
 function setResultMode(active) {
   const wasActive = document.body.classList.contains("has-plan-result");
   document.body.classList.toggle("has-plan-result", active);
+  setActiveWorkspaceView(activeWorkspaceView);
   if (!active) return;
-  setActiveWorkspaceView("chat");
+  if (activeWorkspaceView !== "chat") setActiveWorkspaceView("chat");
   if (wasActive) return;
   requestAnimationFrame(() => {
     globalThis.scrollTo({ top: 0, behavior: "smooth" });
   });
 }
+
+function returnToConversation() {
+  setResultMode(false);
+  setActiveWorkspaceView("chat");
+  if (resultReopen) resultReopen.hidden = !lastResultData?.plan;
+  requestAnimationFrame(() => {
+    composerPanel?.scrollIntoView({ behavior: "smooth", block: "start" });
+    queryInput?.focus({ preventScroll: true });
+  });
+}
+
+resultBackChat?.addEventListener("click", returnToConversation);
+resultReopen?.addEventListener("click", () => {
+  if (!lastResultData?.plan) return;
+  resultReopen.hidden = true;
+  setResultMode(true);
+});
 
 function setInlineRequestEditing(active) {
   resultRequest.classList.toggle("is-editing", active);
@@ -1539,7 +2076,9 @@ function renderResultSummary(data) {
   const requested = statuses.length || metrics.requested_task_count || 0;
   const checks = data.constraint_checks || [];
   const passed = checks.filter((item) => item.passed).length;
-  const endTimes = (plan.items || []).map((item) => new Date(item.end_at).getTime());
+  const endTimes = (plan.items || []).filter(
+    (item) => item.item_type !== "meal",
+  ).map((item) => new Date(item.end_at).getTime());
   const finalEnd = endTimes.length
     ? timePart(new Date(Math.max(...endTimes)))
     : "—";
@@ -1558,15 +2097,19 @@ function renderResultSummary(data) {
       "tasks",
     ],
     [finalEnd, "预计结束时间", "time", "end"],
-    [`${metrics.buffer_minutes || 0}分钟`, "弹性缓冲", "time", "buffer"],
-    [`${metrics.travel_minutes || 0}分钟`, "校园通勤", "time", "travel"],
+    metrics.buffer_minutes > 0
+      ? [formatDuration(metrics.buffer_minutes), "衔接缓冲", "time", "buffer"]
+      : null,
+    metrics.travel_minutes > 0
+      ? [formatDuration(metrics.travel_minutes), "校园通勤", "time", "travel"]
+      : null,
     [
       `${passed}/${checks.length}`,
       "约束检查通过",
       passed === checks.length ? "success" : "attention",
       "checks",
     ],
-  ];
+  ].filter(Boolean);
   resultSummary.hidden = false;
   resultSummary.innerHTML = cards.map(([value, label, state, kind]) => `
     <div class="result-summary-card ${state}" data-kind="${kind}">
@@ -1604,17 +2147,52 @@ function renderResultDashboard(data) {
     `).join("")
     : '<p class="result-detail-empty">暂无约束检查。</p>';
 
+  const reminderMarker = "再替你留意";
+  const reminderStart = (data.answer || "").indexOf(reminderMarker);
+  let reminderItems = [];
+  if (reminderStart >= 0) {
+    const reminderSection = (data.answer || "")
+      .slice(reminderStart)
+      .split(/\n整套安排预计/)[0];
+    reminderItems = reminderSection
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("• "))
+      .map((line) => line.slice(2).trim());
+  }
+  if (!reminderItems.length) {
+    reminderItems = (data.insights || [])
+      .filter((item) => (
+        item.title?.includes("天气")
+        || item.title?.includes("校园规则")
+        || item.title?.includes("课表")
+      ))
+      .map((item) => item.content)
+      .filter(Boolean)
+      .slice(0, 5);
+  }
+  resultReminderCard.hidden = reminderItems.length === 0;
+  resultReminders.innerHTML = reminderItems.map((item) => `
+    <div class="result-reminder-item">
+      <span>${dashboardIcon("shield")}</span>
+      <p>${escapeHtml(item)}</p>
+    </div>
+  `).join("");
+
   const freshness = data.data_freshness || {};
   const isLive = (value) => value === "live_api";
+  const hasTravel = (data.plan?.items || []).some(
+    (item) => item.item_type === "travel",
+  );
   const sourceEntries = [
-    {
+    hasTravel ? {
       icon: "map",
       name: "高德地图",
       purpose: isLive(freshness.route)
         ? "实时路线与通勤计算"
-        : "已接入 · 当前使用校准路线",
-      state: isLive(freshness.route) ? "实时" : "演示",
-    },
+        : "校园校准路线与通勤计算",
+      state: isLive(freshness.route) ? "实时" : "校准",
+    } : null,
     {
       icon: "building",
       name: "场馆规则",
@@ -1626,8 +2204,8 @@ function renderResultDashboard(data) {
       name: "高德天气",
       purpose: isLive(freshness.weather)
         ? "实时天气与降雨风险"
-        : "冻结天气场景校验",
-      state: isLive(freshness.weather) ? "实时" : "演示",
+        : "天气数据与风险校验",
+      state: isLive(freshness.weather) ? "实时" : "校准",
     },
     {
       icon: "calendar",
@@ -1635,7 +2213,7 @@ function renderResultDashboard(data) {
       purpose: "课程与空闲时间确认",
       state: "个人数据",
     },
-  ];
+  ].filter(Boolean);
   resultSources.innerHTML = sourceEntries.map((entry) => {
     return `
       <div class="result-source-item">
@@ -1808,10 +2386,9 @@ function renderInsights(items = []) {
 }
 
 function renderDebug(payload) {
-  lastDebugPayload = payload;
-  debugContent.textContent = payload
-    ? JSON.stringify(payload, null, 2)
-    : "尚无运行数据。";
+  if (payload instanceof Error || payload?.error) {
+    console.error("易程智策请求错误", payload);
+  }
 }
 
 function renderSuggestedActions(actions = []) {
@@ -1871,40 +2448,7 @@ function renderSuggestedActions(actions = []) {
   });
 }
 
-function renderResponse(data) {
-  const shouldStayInDashboard = document.body.classList.contains(
-    "has-plan-result",
-  );
-  lastResultData = data;
-  if (resultActionStatus) resultActionStatus.hidden = true;
-  if (data.current_plan_saved && data.plan?.status === "valid") {
-    writeLocalSnapshot(planSnapshotKey, data.plan);
-  }
-  recordBehaviorHistory(data);
-  answer.textContent = data.answer;
-  answer.classList.remove("muted");
-  completeConversationTurn(data.answer);
-  const planPublished = Boolean(
-    data.plan?.id
-    && localStorage.getItem(planPublishedKey) === data.plan.id
-  );
-  if (data.current_plan_saved && data.plan?.status === "valid") {
-    const dateLabel = `${data.plan.date.slice(5, 7).replace(/^0/, "")}月${data.plan.date.slice(8, 10).replace(/^0/, "")}日`;
-    saveState.textContent = planPublished
-      ? `已加入 ${dateLabel} 日程`
-      : "方案已自动保存";
-    if (resultAddAgenda) {
-      resultAddAgenda.hidden = false;
-      resultAddAgenda.disabled = false;
-      resultAddAgenda.textContent = planPublished ? "查看日程" : "加入日程";
-    }
-  } else {
-    saveState.textContent = data.plan
-      ? "结果未写入当前计划"
-      : "尚未生成当前计划";
-    if (resultAddAgenda) resultAddAgenda.hidden = true;
-  }
-  saveState.classList.toggle("saved", planPublished);
+function renderPlanPanels(data) {
   renderTimeline(data);
   renderResultSummary(data);
   renderResultDashboard(data);
@@ -1914,9 +2458,64 @@ function renderResponse(data) {
   renderDiff(data);
   renderEvidence(data);
   renderInsights(data.insights || []);
+}
+
+function renderResponse(data) {
+  const shouldStayInDashboard = document.body.classList.contains(
+    "has-plan-result",
+  );
+  lastResultData = data;
+  if (resultReopen) resultReopen.hidden = true;
+  pendingPlanCandidate = null;
+  if (resultCandidateActions) {
+    resultCandidateActions.hidden = true;
+    resultCandidateActions.querySelectorAll("button").forEach((item) => {
+      item.disabled = false;
+    });
+  }
+  if (resultActionStatus) resultActionStatus.hidden = true;
+  if (data.current_plan_saved && data.plan?.status === "valid") {
+    writeLocalSnapshot(planSnapshotKey, data.plan);
+  }
+  recordBehaviorHistory(data);
+  answer.textContent = data.answer;
+  answer.classList.remove("muted");
+  completeConversationTurn(data.answer);
+  const publishedPlanId = localStorage.getItem(planPublishedKey);
+  const planPublished = Boolean(
+    data.plan?.id && publishedPlanId === data.plan.id
+  );
+  const updatesPublishedAgenda = Boolean(
+    data.previous_plan?.id && publishedPlanId === data.previous_plan.id
+  );
+  if (data.current_plan_saved && data.plan?.status === "valid") {
+    const dateLabel = `${data.plan.date.slice(5, 7).replace(/^0/, "")}月${data.plan.date.slice(8, 10).replace(/^0/, "")}日`;
+    saveState.textContent = planPublished
+      ? `已加入 ${dateLabel} 日程`
+      : updatesPublishedAgenda
+        ? "调整方案已保存，确认后更新日程"
+        : "方案已自动保存";
+    if (resultAddAgenda) {
+      resultAddAgenda.hidden = false;
+      resultAddAgenda.disabled = false;
+      resultAddAgenda.textContent = planPublished
+        ? "查看日程"
+        : updatesPublishedAgenda
+          ? "更新日程"
+          : "加入日程";
+    }
+  } else {
+    saveState.textContent = data.plan
+      ? "结果未写入当前计划"
+      : "尚未生成当前计划";
+    if (resultAddAgenda) resultAddAgenda.hidden = true;
+  }
+  saveState.classList.toggle("saved", planPublished);
+  renderPlanPanels(data);
   renderSuggestedActions(data.suggested_actions);
   renderDebug(data);
   if (data.plan) {
+    cacheResultSnapshot(data);
     setResultMode(true);
   } else if (shouldStayInDashboard) {
     resultRequestText.textContent = lastResultQuery;
@@ -1962,7 +2561,7 @@ function agendaItemDate(item) {
 
 function renderAgenda(data, selectedDate) {
   const items = (data.items || []).filter(
-    (item) => agendaItemDate(item) === selectedDate,
+    (item) => item.kind !== "meal" && agendaItemDate(item) === selectedDate,
   );
   const minutes = (item) => Math.max(
     0,
@@ -2085,6 +2684,21 @@ async function loadAgendaRange(startDate, endDate) {
   const data = await response.json();
   if (!response.ok) throw data;
   lastAgendaData = data;
+  try {
+    const calendarResponse = await fetch(
+      `/api/v1/users/${consoleUserId}/calendar-context`
+        + `?start_date=${encodeURIComponent(selectedDate)}`
+        + `&end_date=${encodeURIComponent(endDate)}`,
+    );
+    const calendarData = await calendarResponse.json();
+    if (!calendarResponse.ok) throw calendarData;
+    scheduleCalendarContexts = Object.fromEntries(
+      (calendarData.items || []).map((item) => [item.date, item]),
+    );
+  } catch (error) {
+    scheduleCalendarContexts = {};
+    renderDebug(error);
+  }
   renderAgenda(data, selectedDate);
   if (!scheduleCursorDate) scheduleCursorDate = selectedDate;
   if (activeWorkspaceView === "schedule") renderScheduleViews();
@@ -2342,25 +2956,29 @@ function renderError(error) {
   warnings.innerHTML = `
     <div class="warning error">
       <strong>请求未完成</strong>
-      <span>请检查输入后重试；如果仍然失败，可展开页面底部调试信息。</span>
+      <span>请检查输入后重试；如果仍然失败，请稍后再试。</span>
     </div>`;
   renderDebug(error);
 }
 
 function setLoading(active) {
   submitButton.disabled = active;
-  resetButton.disabled = active;
   submitButton.textContent = active ? "正在认真规划…" : "发送给易程智策";
 }
 
-async function runRequest(url, options = {}, transformData = null) {
+async function runRequest(
+  url,
+  options = {},
+  transformData = null,
+  { render = true } = {},
+) {
   setLoading(true);
   try {
     const response = await fetch(url, options);
     let data = await response.json();
     if (!response.ok) throw data;
     if (transformData) data = transformData(data);
-    renderResponse(data);
+    if (render) renderResponse(data);
     return data;
   } catch (error) {
     renderError(error);
@@ -2368,6 +2986,92 @@ async function runRequest(url, options = {}, transformData = null) {
   } finally {
     setLoading(false);
   }
+}
+
+function baselineDateFromQuery(query) {
+  const explicit = query.match(/(20\d{2})[年/-](\d{1,2})[月/-](\d{1,2})日?/u);
+  if (explicit) {
+    return `${explicit[1]}-${explicit[2].padStart(2, "0")}-${explicit[3].padStart(2, "0")}`;
+  }
+  const today = shanghaiDateString();
+  if (query.includes("后天")) return addWeeklyDays(today, 2);
+  if (query.includes("明天")) return addWeeklyDays(today, 1);
+  return today;
+}
+
+async function publishedAgendaPlan(query) {
+  const targetDate = baselineDateFromQuery(query);
+  try {
+    const agendaResponse = await fetch(
+      `/api/v1/users/${consoleUserId}/agenda`
+        + `?start_date=${encodeURIComponent(targetDate)}`
+        + `&end_date=${encodeURIComponent(targetDate)}`,
+    );
+    const agenda = await agendaResponse.json();
+    if (!agendaResponse.ok) return null;
+    const planId = (agenda.items || []).find(
+      (item) => item.source === "plan" && item.plan_id,
+    )?.plan_id;
+    if (!planId) return null;
+    const planResponse = await fetch(
+      `/api/v1/plans/${encodeURIComponent(planId)}`,
+    );
+    const plan = await planResponse.json();
+    if (!planResponse.ok || plan?.user_id !== consoleUserId) return null;
+    localStorage.setItem(planPublishedKey, plan.id);
+    return plan;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveRequestBaseline(query) {
+  if (
+    document.body.classList.contains("has-plan-result")
+    && lastResultData?.plan
+  ) {
+    return lastResultData.plan;
+  }
+  const agendaPlan = await publishedAgendaPlan(query);
+  if (agendaPlan) return agendaPlan;
+  const publishedPlanId = localStorage.getItem(planPublishedKey);
+  if (publishedPlanId) {
+    try {
+      const response = await fetch(
+        `/api/v1/plans/${encodeURIComponent(publishedPlanId)}`,
+      );
+      const plan = await response.json();
+      if (response.ok && plan?.user_id === consoleUserId) return plan;
+    } catch {
+      // Fall through to the last browser snapshot.
+    }
+  }
+  return readLocalSnapshot(planSnapshotKey, null);
+}
+
+async function requestChat(query, { previewOnly = false, render = true } = {}) {
+  const clientContext = clientContextSnapshot();
+  const baselinePlan = await resolveRequestBaseline(query);
+  clientContext.previous_plan = baselinePlan;
+  clientContext.previous_plan_published = Boolean(
+    baselinePlan?.id
+    && localStorage.getItem(planPublishedKey) === baselinePlan.id
+  );
+  if (activePlanningNowOverride) clientContext.now = activePlanningNowOverride;
+  return runRequest("/api/v1/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      user_id: consoleUserId,
+      thread_id: consoleThreadId,
+      query,
+      old_plan_id: baselinePlan?.id || null,
+      mode: planningMode,
+      publish_to_agenda: false,
+      preview_only: previewOnly,
+      client_context: clientContext,
+    }),
+  }, null, { render }).catch(() => null);
 }
 
 async function submitQuery(rawQuery, { keepResultMode = false } = {}) {
@@ -2386,23 +3090,11 @@ async function submitQuery(rawQuery, { keepResultMode = false } = {}) {
   }
   beginConversationTurn(query, { keepResultMode });
   queryInput.value = "";
-  const clientContext = clientContextSnapshot();
-  if (keepResultMode && activePlanningNowOverride) {
-    clientContext.now = activePlanningNowOverride;
+  const data = await requestChat(query);
+  if (data) {
+    attachMessageIdsToCurrentTurn(data);
+    loadConversationThreads().catch(() => {});
   }
-  const data = await runRequest("/api/v1/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      user_id: consoleUserId,
-      thread_id: consoleThreadId,
-      query,
-      mode: modeSelect.value,
-      publish_to_agenda: false,
-      client_context: clientContext,
-    }),
-  }).catch(() => null);
-  if (data) recordConversationHistory(query, data.answer, data);
   return data;
 }
 
@@ -2435,9 +3127,18 @@ resultRerun?.addEventListener("click", async () => {
 resultAddAgenda?.addEventListener("click", async () => {
   const plan = lastResultData?.plan;
   if (!plan?.id || plan.status !== "valid") return;
-  const wasPublished = localStorage.getItem(planPublishedKey) === plan.id;
+  const previousPublishedPlanId = localStorage.getItem(planPublishedKey);
+  const wasPublished = previousPublishedPlanId === plan.id;
+  const isAgendaUpdate = Boolean(
+    lastResultData?.previous_plan?.id
+    && previousPublishedPlanId === lastResultData.previous_plan.id
+  );
   resultAddAgenda.disabled = true;
-  resultAddAgenda.textContent = wasPublished ? "正在打开…" : "正在加入…";
+  resultAddAgenda.textContent = wasPublished
+    ? "正在打开…"
+    : isAgendaUpdate
+      ? "正在更新…"
+      : "正在加入…";
   if (!wasPublished) localStorage.setItem(planPublishedKey, plan.id);
   try {
     scheduleCursorDate = plan.date;
@@ -2450,8 +3151,18 @@ resultAddAgenda?.addEventListener("click", async () => {
     saveState.classList.add("saved");
     resultAddAgenda.textContent = "查看日程";
   } catch (error) {
-    if (!wasPublished) localStorage.removeItem(planPublishedKey);
-    resultAddAgenda.textContent = wasPublished ? "查看日程" : "加入日程";
+    if (!wasPublished) {
+      if (previousPublishedPlanId) {
+        localStorage.setItem(planPublishedKey, previousPublishedPlanId);
+      } else {
+        localStorage.removeItem(planPublishedKey);
+      }
+    }
+    resultAddAgenda.textContent = wasPublished
+      ? "查看日程"
+      : isAgendaUpdate
+        ? "更新日程"
+        : "加入日程";
     renderDebug(error);
   } finally {
     resultAddAgenda.disabled = false;
@@ -2465,14 +3176,16 @@ resultRequestInput?.addEventListener("keydown", (event) => {
 });
 
 const resultActionQueries = {
-  alternative: "在保留所有任务、时长、截止时间和硬约束的前提下，生成另一种可行方案。",
-  travel: "在不遗漏任务的前提下，优先优化通勤时间，并尽量避开拥堵时段。",
-  waiting: "保留任务时长和截止时间，尽量减少行程中的等待时间。",
-  order: "尝试调整任务顺序，并说明这样调整的原因。",
+  alternative: "固定课程和锁定安排的时间绝对不变；保留所有任务、时长、截止时间和硬约束，只调整可移动任务，生成另一种可行方案。",
+  travel: "固定课程和锁定安排的时间绝对不变；不遗漏任务，只调整可移动任务，优先优化通勤时间并尽量避开拥堵时段。",
+  waiting: "固定课程和锁定安排的时间绝对不变；保留任务时长和截止时间，只调整可移动任务，尽量减少行程中的等待时间。",
+  order: "固定课程和锁定安排的时间绝对不变；只调整可移动任务的顺序，并说明这样调整的原因。",
 };
 
 function planFingerprint(data) {
-  return (data?.plan?.items || []).map((item) => [
+  return (data?.plan?.items || []).filter(
+    (item) => item.item_type !== "meal",
+  ).map((item) => [
     item.item_type,
     item.task_id || item.title,
     item.start_at,
@@ -2494,7 +3207,7 @@ function planIdleMinutes(plan) {
 }
 
 function renderResultActionOutcome(action, before, after) {
-  if (!resultActionStatus || !after?.plan) return;
+  if (!resultActionStatus || !after?.plan) return false;
   const changed = planFingerprint(before) !== planFingerprint(after);
   const beforeMetrics = before?.plan?.metrics || {};
   const afterMetrics = after.plan.metrics || {};
@@ -2508,14 +3221,14 @@ function renderResultActionOutcome(action, before, after) {
   );
   const messages = changed
     ? {
-        alternative: "已生成不同的可行排法，任务与硬约束仍然保留。",
+        alternative: "已生成一个候选排法。请比较后选择保留原方案或采用调整方案。",
         travel: travelSaved
-          ? `已重新规划，通勤时间减少 ${travelSaved} 分钟。`
-          : "已避开更拥堵的时段，并重新计算通勤衔接。",
+          ? `候选方案的通勤时间减少${formatDuration(travelSaved)}。请选择是否采用。`
+          : "已生成更侧重通勤衔接的候选方案，请选择是否采用。",
         waiting: waitingSaved
-          ? `已把任务排得更紧凑，等待时间减少 ${waitingSaved} 分钟。`
-          : "已重新组合任务顺序，减少不必要的中间空档。",
-        order: "已更换任务先后顺序，并重新校验时间和通勤约束。",
+          ? `候选方案的等待时间减少${formatDuration(waitingSaved)}。请选择是否采用。`
+          : "已生成更紧凑的候选方案，请选择是否采用。",
+        order: "已生成不同任务顺序的候选方案，并重新校验硬约束。",
       }
     : {
         alternative: "当前约束下没有找到同样安全的不同排法，已保留原方案。",
@@ -2526,6 +3239,7 @@ function renderResultActionOutcome(action, before, after) {
   resultActionStatus.textContent = messages[action] || "规划已重新校验。";
   resultActionStatus.classList.toggle("is-unchanged", !changed);
   resultActionStatus.hidden = false;
+  return changed;
 }
 
 function currentBaseRequirement() {
@@ -2535,14 +3249,14 @@ function currentBaseRequirement() {
 
 resultQuickActions?.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-result-action]");
-  if (!button || submitButton.disabled) return;
+  if (!button || submitButton.disabled || pendingPlanCandidate) return;
   const adjustment = resultActionQueries[button.dataset.resultAction];
   if (!adjustment) return;
   const action = button.dataset.resultAction;
   const before = lastResultData;
   const currentRequirement = currentBaseRequirement();
   const query = `${currentRequirement}\n调整要求：${adjustment}`;
-  resultActionStatus.textContent = "正在按你的选择重新规划…";
+  resultActionStatus.textContent = "正在生成候选方案，原方案不会被覆盖…";
   resultActionStatus.classList.remove("is-unchanged");
   resultActionStatus.hidden = false;
   resultQuickActions.querySelectorAll("button").forEach((item) => {
@@ -2550,14 +3264,70 @@ resultQuickActions?.addEventListener("click", async (event) => {
     item.classList.toggle("active", item === button);
   });
   try {
-    const data = await submitQuery(query, { keepResultMode: true });
-    if (data) renderResultActionOutcome(action, before, data);
+    const data = await requestChat(query, {
+      previewOnly: true,
+      render: false,
+    });
+    if (!data) return;
+    const changed = renderResultActionOutcome(action, before, data);
+    if (!changed) {
+      renderPlanPanels(before);
+      return;
+    }
+    pendingPlanCandidate = { action, before, candidate: data, query };
+    renderPlanPanels(data);
+    resultCandidateActions.querySelectorAll("button").forEach((item) => {
+      item.disabled = false;
+    });
+    resultCandidateActions.hidden = false;
+    resultAddAgenda.disabled = true;
   } finally {
+    if (!pendingPlanCandidate) {
+      resultQuickActions.querySelectorAll("button").forEach((item) => {
+        item.disabled = false;
+        item.classList.remove("active");
+      });
+    }
+  }
+});
+
+resultCandidateActions?.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-candidate-choice]");
+  if (!button || !pendingPlanCandidate || submitButton.disabled) return;
+  const pending = pendingPlanCandidate;
+  resultCandidateActions.querySelectorAll("button").forEach((item) => {
+    item.disabled = true;
+  });
+  if (button.dataset.candidateChoice === "keep") {
+    renderPlanPanels(pending.before);
+    pendingPlanCandidate = null;
+    resultCandidateActions.hidden = true;
+    resultActionStatus.textContent = "已保留原方案，当前日程没有被修改。";
+    resultActionStatus.classList.add("is-unchanged");
+    resultActionStatus.hidden = false;
     resultQuickActions.querySelectorAll("button").forEach((item) => {
       item.disabled = false;
       item.classList.remove("active");
     });
+    resultAddAgenda.disabled = false;
+    return;
   }
+  resultActionStatus.textContent = "正在采用并保存调整方案…";
+  const data = await submitQuery(pending.query, { keepResultMode: true });
+  if (data) {
+    resultActionStatus.textContent = "已采用调整方案。";
+    resultActionStatus.classList.remove("is-unchanged");
+    resultActionStatus.hidden = false;
+  } else {
+    pendingPlanCandidate = null;
+    renderPlanPanels(pending.before);
+    resultCandidateActions.hidden = true;
+    resultAddAgenda.disabled = false;
+  }
+  resultQuickActions.querySelectorAll("button").forEach((item) => {
+    item.disabled = false;
+    item.classList.remove("active");
+  });
 });
 
 submitButton.addEventListener("click", async () => {
@@ -2570,109 +3340,6 @@ queryInput.addEventListener("keydown", async (event) => {
   if (submitButton.disabled) return;
   await submitQuery(queryInput.value);
 });
-
-resetButton.addEventListener("click", async () => {
-  setLoading(true);
-  try {
-    const response = await fetch("/api/v1/demos/reset", { method: "POST" });
-    const data = await response.json();
-    if (!response.ok) throw data;
-    clearConversationStream();
-    queryInput.value = "";
-    timeline.className = "timeline empty";
-    timeline.textContent = "演示已复位，请从案例一开始。";
-    resultSummary.innerHTML = "";
-    resultSummary.hidden = true;
-    resultRequest.hidden = true;
-    resultDetails.hidden = true;
-    setResultMode(false);
-    planTitle.textContent = "日程时间轴";
-    taskStatuses.innerHTML = "";
-    execution.className = "execution-list empty";
-    execution.textContent = "运行后显示五个处理步骤。";
-    constraints.className = "check-list empty";
-    constraints.textContent = "生成后显示检查结果。";
-    diff.innerHTML = "";
-    adjustmentPanel.classList.remove("has-changes");
-    adjustment.textContent = "当前没有计划变更。";
-    answer.textContent = data.message;
-    answer.classList.remove("muted");
-    warnings.textContent = "暂时没有提醒。";
-    warnings.className = "warnings muted";
-    freshness.innerHTML = "";
-    renderSuggestedActions([]);
-    renderInsights([]);
-    renderDebug(null);
-    localStorage.removeItem(planSnapshotKey);
-    saveState.textContent = "尚未生成当前计划";
-    saveState.classList.remove("saved");
-  } catch (error) {
-    renderError(error);
-  } finally {
-    setLoading(false);
-  }
-});
-
-async function loadDemos({ autoRun = false } = {}) {
-  const response = await fetch("/api/v1/demos");
-  const demos = await response.json();
-  const demoMarkup = demos.map((demo, index) => `
-    <button data-demo="${escapeHtml(demo.id)}">
-      <span class="demo-play" aria-hidden="true">▶</span>
-      <span>${escapeHtml(demo.title)}</span>
-      <small>案例${"一二三四"[index] || index + 1}</small>
-    </button>
-  `).join("");
-  demoButtons.innerHTML = demoMarkup;
-  sidebarDemoButtons.innerHTML = demoMarkup;
-  const bindDemoToCurrentVisitor = (data) => {
-    const bindPlan = (plan) => plan ? {
-      ...plan,
-      user_id: consoleUserId,
-      thread_id: consoleThreadId,
-    } : plan;
-    return {
-      ...data,
-      thread_id: consoleThreadId,
-      plan: bindPlan(data.plan),
-      previous_plan: bindPlan(data.previous_plan),
-    };
-  };
-  const runDemo = async (button, demo) => {
-    if (!demo || submitButton.disabled) return;
-    const keepResultMode = document.body.classList.contains("has-plan-result");
-    queryInput.value = demo.query;
-    modeSelect.value = "auto";
-    beginConversationTurn(demo.query, { keepResultMode });
-    document.querySelectorAll("[data-demo]")
-      .forEach((item) => item.classList.toggle(
-        "active",
-        item.dataset.demo === demo.id,
-      ));
-    const data = await runRequest(
-      `/api/v1/demos/${demo.id}/run`,
-      { method: "POST" },
-      bindDemoToCurrentVisitor,
-    ).catch(() => {});
-    if (data) {
-      activePlanningNowOverride = data.time_context?.now || null;
-      recordConversationHistory(demo.query, data.answer, data);
-    }
-  };
-  const buttons = [
-    ...demoButtons.querySelectorAll("button"),
-    ...sidebarDemoButtons.querySelectorAll("button"),
-  ];
-  buttons.forEach((button) => {
-    button.addEventListener("click", async () => {
-      const demo = demos.find((item) => item.id === button.dataset.demo);
-      await runDemo(button, demo);
-    });
-  });
-  if (autoRun && demos.length) {
-    await runDemo(demoButtons.querySelector("button"), demos[0]);
-  }
-}
 
 function parseWeeklyDate(rawDate) {
   const [year, month, day] = String(rawDate).split("-").map(Number);
@@ -2837,46 +3504,6 @@ function renderWeeklyPlan(data) {
   renderDebug(data);
 }
 
-async function loadWeeklyDemos() {
-  const response = await fetch("/api/v1/weeks/demos/catalog");
-  const demos = await response.json();
-  if (!response.ok) throw demos;
-  weeklyDemoButtons.innerHTML = demos.map((demo) => `
-    <button
-      class="ghost"
-      data-weekly-demo="${escapeHtml(demo.id)}"
-      title="${escapeHtml(demo.description)}"
-    >${escapeHtml(demo.title)}</button>
-  `).join("");
-  weeklyDemoButtons.querySelectorAll("button").forEach((button) => {
-    button.addEventListener("click", async () => {
-      weeklyDemoButtons.querySelectorAll("button").forEach((item) =>
-        item.classList.toggle("active", item === button),
-      );
-      button.disabled = true;
-      weeklyState.textContent = "正在分配…";
-      try {
-        const response = await fetch(
-          `/api/v1/weeks/demos/${button.dataset.weeklyDemo}/run`
-            + `?user_id=${encodeURIComponent(consoleUserId)}`,
-          { method: "POST" },
-        );
-        const data = await response.json();
-        if (!response.ok) throw data;
-        renderWeeklyPlan(data);
-      } catch (error) {
-        weeklyState.textContent = "生成失败";
-        weeklySummary.textContent = error?.error?.message
-          || "周计划暂时没有生成成功，请稍后重试。";
-        weeklySummary.classList.remove("muted");
-        renderDebug(error);
-      } finally {
-        button.disabled = false;
-      }
-    });
-  });
-}
-
 weeklyGenerate.addEventListener("click", async () => {
   const query = weeklyQuery.value.trim();
   if (!query) {
@@ -2942,7 +3569,10 @@ function parseMemoryValue(key, rawValue) {
     return minutes;
   }
   if (key === "walking_speed") {
-    const normalized = { 慢: "slow", 正常: "normal", 快: "fast" }[value];
+    const normalized = {
+      slow: "slow", normal: "normal", fast: "fast",
+      慢: "slow", 正常: "normal", 快: "fast",
+    }[value];
     if (!normalized) throw new Error("步行节奏请填写：慢、正常或快。");
     return normalized;
   }
@@ -2953,19 +3583,48 @@ function parseMemoryValue(key, rawValue) {
       骑行: "bicycle",
       电瓶车: "electrobike",
       电动车: "electrobike",
+      walk: "walk",
+      bicycle: "bicycle",
+      electrobike: "electrobike",
     }[value];
     if (!normalized) {
       throw new Error("常用出行方式请填写：步行、自行车或电瓶车。");
     }
     return normalized;
   }
-  if (["avoid_rain", "avoid_tight_schedule", "avoid_congestion"].includes(key)) {
+  if (key === "avoid_congestion") {
     if (["是", "需要", "开启", "true"].includes(value.toLowerCase())) return true;
     if (["否", "不需要", "关闭", "false"].includes(value.toLowerCase())) return false;
     throw new Error("这一项请填写“是”或“否”。");
   }
-  if (key === "preferred_locations") {
-    return value.split(/[、,，]/).map((item) => item.trim()).filter(Boolean);
+  if (key === "schedule_pace") {
+    const normalized = {
+      宽松: "relaxed",
+      松: "relaxed",
+      适中: "balanced",
+      正常: "balanced",
+      紧凑: "compact",
+      紧: "compact",
+      relaxed: "relaxed",
+      balanced: "balanced",
+      compact: "compact",
+    }[value];
+    if (!normalized) throw new Error("日程节奏请填写：宽松、适中或紧凑。");
+    return normalized;
+  }
+  if (key === "activity_location") {
+    const entries = value.split(/[；;\n]+/).map((item) => item.trim()).filter(Boolean);
+    const mappings = entries.map((entry) => {
+      const matched = entry.match(/^(.+?)\s*(?:→|->|：|:)\s*(.+)$/);
+      if (!matched) {
+        throw new Error("请按“事项 → 地点”填写，例如：跑步 → 东操场。");
+      }
+      return { activity: matched[1].trim(), location: matched[2].trim() };
+    });
+    if (mappings.some((item) => !item.activity || !item.location)) {
+      throw new Error("事情和地点都不能留空。");
+    }
+    return mappings;
   }
   if (key === "preferred_study_period") {
     const normalized = {
@@ -2974,30 +3633,12 @@ function parseMemoryValue(key, rawValue) {
       下午: "afternoon",
       晚上: "evening",
       晚间: "evening",
+      morning: "morning",
+      afternoon: "afternoon",
+      evening: "evening",
     }[value];
     if (!normalized) throw new Error("高效学习时段请填写：上午、下午或晚上。");
     return normalized;
-  }
-  if (key === "weekly_daily_focus_limit_min") {
-    const minutes = Number(value.match(/\d+/)?.[0]);
-    if (!Number.isFinite(minutes) || minutes < 30 || minutes > 720) {
-      throw new Error("每日自主安排上限请填写30到720分钟。");
-    }
-    return minutes;
-  }
-  if (["usual_bedtime", "usual_wake_time"].includes(key)) {
-    const matched = value.match(/^([01]?\d|2[0-3])[:：]([0-5]\d)$/);
-    if (!matched) {
-      throw new Error("请按24小时制填写，例如：23:30或07:00。");
-    }
-    return `${matched[1].padStart(2, "0")}:${matched[2]}`;
-  }
-  if (key === "sleep_goal_hours") {
-    const hours = Number(value.match(/\d+(?:\.\d+)?/)?.[0]);
-    if (!Number.isFinite(hours) || hours < 4 || hours > 12) {
-      throw new Error("希望睡眠时长请填写4到12小时。");
-    }
-    return hours;
   }
   return value;
 }
@@ -3014,8 +3655,19 @@ function displayMemoryValue(key, value) {
       electrobike: "电瓶车",
     }[value] || value;
   }
-  if (["avoid_rain", "avoid_tight_schedule", "avoid_congestion"].includes(key)) {
+  if (key === "avoid_congestion") {
     return value ? "是" : "否";
+  }
+  if (key === "schedule_pace") {
+    return {
+      relaxed: "宽松",
+      balanced: "适中",
+      compact: "紧凑",
+    }[value] || value;
+  }
+  if (key === "activity_location") {
+    const mappings = normalizeActivityLocations(value);
+    return mappings.map((item) => `${item.activity} → ${item.location}`).join("；");
   }
   if (key === "preferred_study_period") {
     return {
@@ -3024,16 +3676,68 @@ function displayMemoryValue(key, value) {
       evening: "晚上",
     }[value] || value;
   }
-  if (key === "weekly_daily_focus_limit_min") return `${value}分钟`;
-  if (["usual_bedtime", "usual_wake_time"].includes(key)) return value;
-  if (key === "sleep_goal_hours") return `${value}小时`;
   if (Array.isArray(value)) return value.join("、");
   return String(value);
 }
 
+function normalizeActivityLocations(value) {
+  if (Array.isArray(value)) {
+    return value.filter((item) => (
+      item && typeof item.activity === "string" && typeof item.location === "string"
+    )).map((item) => ({
+      activity: item.activity.trim(),
+      location: item.location.trim(),
+    })).filter((item) => item.activity && item.location);
+  }
+  if (value && typeof value === "object") {
+    return Object.entries(value).map(([activity, location]) => ({
+      activity: String(activity).trim(),
+      location: String(location).trim(),
+    })).filter((item) => item.activity && item.location);
+  }
+  return [];
+}
+
+function mergeActivityLocations(existing, additions) {
+  const merged = new Map(
+    normalizeActivityLocations(existing).map((item) => [item.activity, item]),
+  );
+  additions.forEach((item) => merged.set(item.activity, item));
+  return [...merged.values()];
+}
+
 function updateMemoryPlaceholder() {
   const definition = memoryDefinitions[memoryType.value];
+  const control = definition?.control || "text";
+  memoryValue.hidden = !["text", "custom"].includes(control);
+  memoryValueSelect.hidden = control !== "select";
+  memoryLocationPair.hidden = control !== "location_pair";
+  memoryCustomLabel.hidden = control !== "custom";
   memoryValue.placeholder = definition?.placeholder || "填写偏好";
+  if (control === "select") {
+    memoryValueSelect.innerHTML = (definition.options || []).map(
+      ([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`,
+    ).join("");
+  }
+}
+
+function currentMemoryValue() {
+  const definition = memoryDefinitions[memoryType.value];
+  if (definition?.control === "select") return memoryValueSelect.value;
+  if (definition?.control === "location_pair") {
+    const activity = memoryActivity.value.trim();
+    const location = memoryLocation.value.trim();
+    if (!activity || !location) throw new Error("请把事项和地点都填写完整。");
+    return [{ activity, location }];
+  }
+  return memoryValue.value;
+}
+
+function resetMemoryFields() {
+  memoryValue.value = "";
+  memoryActivity.value = "";
+  memoryLocation.value = "";
+  memoryCustomLabel.value = "";
 }
 
 async function loadMemories() {
@@ -3041,12 +3745,15 @@ async function loadMemories() {
   const data = await response.json();
   if (!response.ok) throw data;
   let items = data.items || [];
-  const localItems = readLocalSnapshot(memorySnapshotKey, []);
+  const localItems = readLocalSnapshot(memorySnapshotKey, [])
+    .filter((item) => !retiredMemoryKeys.has(item.key));
+  items = items.filter((item) => !retiredMemoryKeys.has(item.key));
   if (items.length) {
     writeLocalSnapshot(memorySnapshotKey, items);
   } else if (localItems.length) {
     items = localItems;
   }
+  loadedMemories = items;
   memoryList.classList.toggle("muted", items.length === 0);
   memoryList.innerHTML = items.length
     ? items.map((item) => `
@@ -3072,9 +3779,22 @@ async function loadMemories() {
       const item = items.find((value) => value.id === button.dataset.memoryEdit);
       if (!item) return;
       memoryType.value = item.key in memoryDefinitions ? item.key : "custom_note";
-      memoryValue.value = displayMemoryValue(item.key, item.value);
+      editingMemoryKey = item.key;
       updateMemoryPlaceholder();
-      memoryValue.focus();
+      const definition = memoryDefinitions[memoryType.value];
+      if (definition?.control === "select") {
+        memoryValueSelect.value = String(item.value);
+        memoryValueSelect.focus();
+      } else if (definition?.control === "location_pair") {
+        const [mapping] = normalizeActivityLocations(item.value);
+        memoryActivity.value = mapping?.activity || "";
+        memoryLocation.value = mapping?.location || "";
+        memoryActivity.focus();
+      } else {
+        memoryValue.value = displayMemoryValue(item.key, item.value);
+        if (memoryType.value === "custom_note") memoryCustomLabel.value = item.label;
+        memoryValue.focus();
+      }
     });
   });
   memoryList.querySelectorAll("[data-memory-toggle]").forEach((button) => {
@@ -3112,18 +3832,35 @@ async function loadMemories() {
   });
 }
 
-memoryType.addEventListener("change", updateMemoryPlaceholder);
+memoryType.addEventListener("change", () => {
+  editingMemoryKey = null;
+  resetMemoryFields();
+  updateMemoryPlaceholder();
+});
 memorySave.addEventListener("click", async () => {
   const definition = memoryDefinitions[memoryType.value];
   try {
-    const parsedValue = parseMemoryValue(memoryType.value, memoryValue.value);
+    const customLabel = memoryCustomLabel.value.trim();
+    if (memoryType.value === "custom_note" && !customLabel) {
+      throw new Error("请先填写自定义偏好的名称。");
+    }
+    let parsedValue = definition.control === "location_pair"
+      ? currentMemoryValue()
+      : parseMemoryValue(memoryType.value, currentMemoryValue());
+    if (memoryType.value === "activity_location") {
+      const existing = loadedMemories.find((item) => item.key === "activity_location");
+      parsedValue = mergeActivityLocations(existing?.value, parsedValue);
+    }
+    const memoryKey = memoryType.value === "custom_note"
+      ? (editingMemoryKey || `custom_${Date.now().toString(36)}`)
+      : memoryType.value;
     const response = await fetch(`/api/v1/users/${consoleUserId}/memories`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         category: definition.category,
-        key: memoryType.value,
-        label: definition.label,
+        key: memoryKey,
+        label: memoryType.value === "custom_note" ? customLabel : definition.label,
         value: parsedValue,
         enabled: true,
       }),
@@ -3138,7 +3875,8 @@ memorySave.addEventListener("click", async () => {
         ...current.filter((item) => item.key !== data.key),
       ],
     );
-    memoryValue.value = "";
+    resetMemoryFields();
+    editingMemoryKey = null;
     await loadMemories();
     await loadAgenda(agendaDate.value || shanghaiDateString());
   } catch (error) {
@@ -3155,32 +3893,163 @@ function timetableWeekdayLabel(value) {
   return `周${"一二三四五六日"[Number(value) - 1] || value}`;
 }
 
-async function fileToImportPayload(file) {
-  const extension = file.name.split(".").pop().toLowerCase();
-  if (extension === "xlsx" || extension === "pdf") {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let binary = "";
-    for (let index = 0; index < bytes.length; index += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-    }
-    return {
-      format: extension === "pdf" ? "pdf_base64" : "xlsx_base64",
-      content: btoa(binary),
-    };
-  }
-  if (extension === "csv" || extension === "json") {
-    return { format: extension, content: await file.text() };
-  }
-  throw new Error("请选择 .pdf、.xlsx、.csv 或 .json 课表文件。");
+function hduhelpTermLabel(term) {
+  const semester = { 1: "第一学期", 2: "第二学期", 3: "短学期" }[
+    term.semester
+  ] || `第${term.semester}学期`;
+  return `${term.school_year} · ${semester}`;
 }
+
+function renderHduHelpConnection(data) {
+  const connected = Boolean(data?.connected);
+  document.querySelector(".hduhelp-panel")?.classList.toggle("is-connected", connected);
+  hduhelpBadge.textContent = connected ? "已连接" : "未连接";
+  hduhelpBadge.classList.toggle("connected", connected);
+  hduhelpConnectForm.hidden = connected;
+  hduhelpSyncForm.hidden = !connected;
+  hduhelpAvailableTerms = data?.available_terms || [];
+  hduhelpState.classList.remove("error", "ready");
+  const labels = {
+    course: "课程",
+    library_reservation: "自习预约",
+    second_classroom: "二课",
+    exam: "考试",
+    volunteer: "志愿活动",
+    timetable_terms: "学期课表",
+  };
+  hduhelpDataSummary.innerHTML = Object.entries(labels)
+    .map(([key, label]) => [label, Number(data?.synced_counts?.[key] || 0)])
+    .filter(([, count]) => count > 0)
+    .map(([label, count]) => `<span>${escapeHtml(label)} ${count}</span>`)
+    .join("");
+  if (!connected) {
+    hduhelpState.textContent = "登录易程智策后，可在这里绑定自己的杭助个人访问令牌。";
+    return;
+  }
+  hduhelpState.textContent = data.last_synced_at
+    ? `已连接${data.display_name ? `：${data.display_name}` : ""}，校园数据已同步。`
+    : `已连接${data.display_name ? `：${data.display_name}` : ""}，系统会自动同步全部可用学期和校园数据。`;
+  hduhelpState.classList.add("ready");
+}
+
+async function loadHduHelpConnection() {
+  const response = await fetch(
+    `/api/v1/users/${consoleUserId}/connections/hduhelp`,
+  );
+  const data = await response.json();
+  if (!response.ok) throw data;
+  renderHduHelpConnection(data);
+  const syncedAt = Date.parse(data.last_synced_at || "");
+  const needsRefresh = data.connected && hduhelpAvailableTerms.length > 0 && (
+    !Number.isFinite(syncedAt) || Date.now() - syncedAt > 15 * 60 * 1000
+  );
+  const autoSyncKey = `yicheng_hduhelp_autosync_${consoleUserId}`;
+  if (needsRefresh && sessionStorage.getItem(autoSyncKey) !== "running") {
+    sessionStorage.setItem(autoSyncKey, "running");
+    setTimeout(() => hduhelpSync.click(), 0);
+  }
+}
+
+hduhelpConnect.addEventListener("click", async () => {
+  const token = hduhelpToken.value.trim();
+  if (!token) {
+    hduhelpState.textContent = "请先粘贴自己的个人访问令牌。";
+    hduhelpState.classList.add("error");
+    hduhelpToken.focus();
+    return;
+  }
+  hduhelpConnect.disabled = true;
+  hduhelpConnect.textContent = "正在验证…";
+  hduhelpState.textContent = "正在核验身份和可用学期，不会读取或显示令牌内容。";
+  hduhelpState.classList.remove("error", "ready");
+  try {
+    const response = await fetch(
+      `/api/v1/users/${consoleUserId}/connections/hduhelp`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      },
+    );
+    const data = await response.json();
+    if (!response.ok) throw data;
+    hduhelpToken.value = "";
+    renderHduHelpConnection(data);
+    setTimeout(() => hduhelpSync.click(), 0);
+  } catch (error) {
+    hduhelpState.textContent = error?.error?.message
+      || "杭电助手暂时没有连接成功。";
+    hduhelpState.classList.add("error");
+    renderDebug(error);
+  } finally {
+    hduhelpConnect.disabled = false;
+    hduhelpConnect.textContent = "验证并连接";
+  }
+});
+
+hduhelpDisconnect.addEventListener("click", async () => {
+  hduhelpDisconnect.disabled = true;
+  try {
+    const response = await fetch(
+      `/api/v1/users/${consoleUserId}/connections/hduhelp`,
+      { method: "DELETE" },
+    );
+    if (!response.ok && response.status !== 404) {
+      const data = await response.json();
+      throw data;
+    }
+    renderHduHelpConnection({ connected: false, available_terms: [] });
+    localStorage.removeItem(timetableSnapshotKey);
+    renderTimetableTerms([]);
+  } catch (error) {
+    hduhelpState.textContent = error?.error?.message || "暂时无法断开连接。";
+    hduhelpState.classList.add("error");
+    renderDebug(error);
+  } finally {
+    hduhelpDisconnect.disabled = false;
+  }
+});
+
+hduhelpSync.addEventListener("click", async () => {
+  hduhelpSync.disabled = true;
+  hduhelpSync.textContent = "正在同步…";
+  hduhelpState.textContent = "正在同步全部学期、课程、预约、考试和校园数据。";
+  hduhelpState.classList.remove("error", "ready");
+  try {
+    const response = await fetch(
+      `/api/v1/users/${consoleUserId}/connections/hduhelp/sync`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      },
+    );
+    const data = await response.json();
+    if (!response.ok) throw data;
+    writeLocalSnapshot(timetableSnapshotKey, data);
+    renderTimetableTerms(data.terms || []);
+    const warning = data.warnings?.length ? `；${data.warnings.join("；")}` : "";
+    hduhelpState.textContent = `已同步 ${data.imported_count} 个课程时段和校园安排${warning}`;
+    hduhelpState.classList.add("ready");
+    sessionStorage.removeItem(`yicheng_hduhelp_autosync_${consoleUserId}`);
+    await loadHduHelpConnection();
+    await loadAgenda(agendaDate.value || shanghaiDateString());
+  } catch (error) {
+    hduhelpState.textContent = error?.error?.message
+      || "杭电助手课表暂时没有同步成功。";
+    hduhelpState.classList.add("error");
+    renderDebug(error);
+  } finally {
+    hduhelpSync.disabled = false;
+    hduhelpSync.textContent = "同步全部校园数据";
+  }
+});
 
 function renderTimetable(data) {
   const entries = data.entries || [];
-  const isPreview = Boolean(entries.length && !data.timetable?.id);
   timetableSummary.classList.toggle("muted", entries.length === 0);
-  timetableClear.hidden = entries.length === 0 || isPreview;
   if (!entries.length) {
-    timetableSummary.textContent = "当前还没有导入个人课表。";
+    timetableSummary.textContent = "当前还没有同步个人课表。";
     return;
   }
   const grouped = new Map();
@@ -3196,12 +4065,13 @@ function renderTimetable(data) {
     if (!grouped.has(entry.weekday)) grouped.set(entry.weekday, []);
     grouped.get(entry.weekday).push(entry);
   });
+  const termRange = data.timetable?.term_start && data.timetable?.term_end
+    ? `${data.timetable.term_start}—${data.timetable.term_end}`
+    : "";
   timetableSummary.innerHTML = `
     <div class="timetable-status">
       <strong>${escapeHtml(data.timetable?.name || "我的课表")}</strong>
-      <span>${entries.length}个课程时段 · ${
-        isPreview ? "等待确认" : "已启用"
-      }</span>
+      <span>${termRange ? `${escapeHtml(termRange)} · ` : ""}${entries.length}个课程时段 · 杭助同步</span>
     </div>
     ${[...grouped.entries()].map(([weekday, values]) => `
       <div class="timetable-day">
@@ -3224,7 +4094,83 @@ function renderTimetable(data) {
   `;
 }
 
+let hduhelpAvailableTerms = [];
+let syncedTimetableTerms = [];
+
+function timetableTermKey(term) {
+  return `${term.school_year}|${term.semester}`;
+}
+
+function timetableDataForTerm(term) {
+  return {
+    timetable: {
+      name: term.name,
+      term_start: term.term_start,
+      term_end: term.term_end,
+      enabled: true,
+    },
+    entries: term.entries || [],
+  };
+}
+
+function preferredTimetableTerm(terms, preferredKey = "", referenceDate = shanghaiDateString()) {
+  const exact = terms.find((term) => timetableTermKey(term) === preferredKey);
+  if (exact) return exact;
+  const covering = terms.find(
+    (term) => term.term_start <= referenceDate && referenceDate <= term.term_end,
+  );
+  if (covering) return covering;
+  const upcoming = [...terms]
+    .filter((term) => term.term_start > referenceDate)
+    .sort((left, right) => left.term_start.localeCompare(right.term_start));
+  if (upcoming.length) return upcoming[0];
+  return terms.find((term) => term.current)
+    || [...terms].sort((left, right) => right.term_end.localeCompare(left.term_end))[0]
+    || null;
+}
+
+function activateTimetableTerm(term) {
+  if (!term) return;
+  const data = timetableDataForTerm(term);
+  writeLocalSnapshot(timetableSnapshotKey, data);
+  renderTimetable(data);
+}
+
+function renderTimetableTerms(terms, preferredKey = "") {
+  syncedTimetableTerms = Array.isArray(terms) ? terms : [];
+  timetableTermControls.hidden = syncedTimetableTerms.length === 0;
+  if (!syncedTimetableTerms.length) {
+    renderTimetable({ entries: [] });
+    return;
+  }
+  timetableTermView.innerHTML = syncedTimetableTerms.map((term) => `
+    <option value="${escapeHtml(timetableTermKey(term))}">
+      ${escapeHtml(hduhelpTermLabel(term))}
+    </option>
+  `).join("");
+  const selected = preferredTimetableTerm(syncedTimetableTerms, preferredKey);
+  timetableTermView.value = timetableTermKey(selected);
+  activateTimetableTerm(selected);
+}
+
+timetableTermView?.addEventListener("change", () => {
+  const selected = syncedTimetableTerms.find(
+    (term) => timetableTermKey(term) === timetableTermView.value,
+  );
+  activateTimetableTerm(selected);
+});
+
 async function loadTimetable() {
+  const hduResponse = await fetch(
+    `/api/v1/users/${consoleUserId}/connections/hduhelp/timetables`,
+  );
+  if (hduResponse.ok) {
+    const hduData = await hduResponse.json();
+    if (hduData.terms?.length) {
+      renderTimetableTerms(hduData.terms);
+      return;
+    }
+  }
   const response = await fetch(`/api/v1/users/${consoleUserId}/timetable`);
   const data = await response.json();
   if (!response.ok) throw data;
@@ -3234,248 +4180,8 @@ async function loadTimetable() {
   if (data.entries?.length) {
     writeLocalSnapshot(timetableSnapshotKey, data);
   }
-  timetableName.value = timetableData.timetable?.name || "我的课表";
-  termStart.value = timetableData.timetable?.term_start || "";
-  termEnd.value = timetableData.timetable?.term_end || "";
   renderTimetable(timetableData);
 }
-
-timetableImport.addEventListener("click", async () => {
-  const file = timetableFile.files?.[0];
-  if (!file) {
-    timetableSummary.textContent = "请先选择一份课表文件。";
-    timetableSummary.classList.remove("muted");
-    return;
-  }
-  if (!termStart.value) {
-    timetableSummary.textContent = (
-      "请先选择“第一教学周周一”。这样我才能把课表里的教学周次"
-      + "准确换算成真实日期。"
-    );
-    timetableSummary.classList.remove("muted");
-    termStart.focus();
-    return;
-  }
-  timetableImport.disabled = true;
-  timetableImport.textContent = "正在识别课表…";
-  try {
-    const filePayload = await fileToImportPayload(file);
-    const importPayload = {
-      name: timetableName.value.trim() || "我的课表",
-      term_start: termStart.value || null,
-      term_end: termEnd.value || null,
-      ...filePayload,
-    };
-    const response = await fetch(
-      `/api/v1/users/${consoleUserId}/timetable/preview`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(importPayload),
-      },
-    );
-    const data = await response.json();
-    if (!response.ok) throw data;
-    pendingTimetableImport = importPayload;
-    if (!termEnd.value && data.term_end) termEnd.value = data.term_end;
-    renderTimetable({
-      timetable: {
-        name: importPayload.name,
-        term_start: data.term_start,
-        term_end: data.term_end,
-      },
-      entries: data.entries,
-    });
-    timetableConfirm.hidden = false;
-    answer.textContent = (
-      `我先识别出了 ${data.imported_count} 个课程时段，尚未覆盖原课表。`
-      + "请检查课程名、星期、节次、周次和地点，确认无误后再启用。"
-    );
-    answer.classList.remove("muted");
-  } catch (error) {
-    timetableSummary.textContent = error instanceof Error
-      ? error.message
-      : error?.error?.message || "课表暂时没有导入成功。";
-    timetableSummary.classList.remove("muted");
-    renderDebug(error);
-  } finally {
-    timetableImport.disabled = false;
-    timetableImport.textContent = "识别并预览课表";
-  }
-});
-
-timetableFile.addEventListener("change", () => {
-  pendingTimetableImport = null;
-  timetableConfirm.hidden = true;
-});
-
-timetableConfirm.addEventListener("click", async () => {
-  if (!pendingTimetableImport) return;
-  timetableConfirm.disabled = true;
-  timetableConfirm.textContent = "正在启用课表…";
-  try {
-    const response = await fetch(
-      `/api/v1/users/${consoleUserId}/timetable/import`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(pendingTimetableImport),
-      },
-    );
-    const data = await response.json();
-    if (!response.ok) throw data;
-    writeLocalSnapshot(timetableSnapshotKey, data);
-    renderTimetable(data);
-    pendingTimetableImport = null;
-    timetableConfirm.hidden = true;
-    timetableFile.value = "";
-    answer.textContent = (
-      `课表已经启用，共保存 ${data.imported_count} 个课程时段。`
-      + "之后你只要告诉我日期和想做的事，我会自动避开上课时间。"
-    );
-    answer.classList.remove("muted");
-    await loadAgenda(agendaDate.value || shanghaiDateString());
-  } catch (error) {
-    timetableSummary.textContent = error?.error?.message
-      || "课表暂时没有启用成功。";
-    timetableSummary.classList.remove("muted");
-    renderDebug(error);
-  } finally {
-    timetableConfirm.disabled = false;
-    timetableConfirm.textContent = "确认启用这份课表";
-  }
-});
-
-timetableClear.addEventListener("click", async () => {
-  const response = await fetch(
-    `/api/v1/users/${consoleUserId}/timetable`,
-    { method: "DELETE" },
-  );
-  if (response.ok) {
-    localStorage.removeItem(timetableSnapshotKey);
-    renderTimetable({ timetable: null, entries: [] });
-    await loadAgenda(agendaDate.value || shanghaiDateString());
-  }
-});
-
-const calendarActionLabels = {
-  no_class: "不上课",
-  normal: "按当天课表",
-  makeup: "补课",
-};
-
-function renderCalendarOverrides(items) {
-  calendarList.classList.toggle("muted", !items.length);
-  if (!items.length) {
-    calendarList.textContent = "暂无学校校历调整。";
-    return;
-  }
-  calendarList.innerHTML = items.map((item) => {
-    const weekday = item.replacement_weekday
-      ? ` · 按周${"一二三四五六日"[item.replacement_weekday - 1]}课表`
-      : "";
-    return `
-      <div class="calendar-item">
-        <span>
-          <strong>${escapeHtml(item.date)}</strong> ·
-          ${calendarActionLabels[item.action] || escapeHtml(item.action)}
-          ${weekday}<br />
-          ${escapeHtml(item.label || "学校校历调整")}
-        </span>
-        <button type="button" data-calendar-delete="${escapeHtml(item.date)}">
-          删除
-        </button>
-      </div>
-    `;
-  }).join("");
-}
-
-async function loadCalendarOverrides() {
-  const response = await fetch(
-    `/api/v1/users/${consoleUserId}/calendar-overrides`,
-  );
-  const data = await response.json();
-  if (!response.ok) throw data;
-  const items = data.items?.length
-    ? data.items
-    : readLocalSnapshot(calendarSnapshotKey, []);
-  if (data.items?.length) {
-    writeLocalSnapshot(calendarSnapshotKey, data.items);
-  }
-  renderCalendarOverrides(items);
-}
-
-calendarAction.addEventListener("change", () => {
-  calendarWeekday.hidden = calendarAction.value !== "makeup";
-});
-
-calendarSave.addEventListener("click", async () => {
-  if (!calendarDate.value) {
-    calendarList.textContent = "请先选择需要调整的日期。";
-    calendarList.classList.remove("muted");
-    calendarDate.focus();
-    return;
-  }
-  const payload = {
-    date: calendarDate.value,
-    action: calendarAction.value,
-    replacement_weekday: calendarAction.value === "makeup"
-      ? Number(calendarWeekday.value)
-      : null,
-    label: calendarLabel.value.trim() || "学校校历调整",
-  };
-  calendarSave.disabled = true;
-  try {
-    const response = await fetch(
-      `/api/v1/users/${consoleUserId}/calendar-overrides`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      },
-    );
-    const data = await response.json();
-    if (!response.ok) throw data;
-    const current = readLocalSnapshot(calendarSnapshotKey, []);
-    const items = [
-      data,
-      ...current.filter((item) => item.date !== data.date),
-    ].sort((left, right) => left.date.localeCompare(right.date));
-    writeLocalSnapshot(calendarSnapshotKey, items);
-    renderCalendarOverrides(items);
-    calendarLabel.value = "";
-    answer.textContent = (
-      `已记下 ${data.date} 的校历安排。之后规划这一天时，`
-      + "我会先按这条学校通知处理课程，再安排其他活动。"
-    );
-    answer.classList.remove("muted");
-    await loadAgenda(agendaDate.value || shanghaiDateString());
-  } catch (error) {
-    calendarList.textContent = error?.error?.message
-      || "这条校历调整暂时没有保存成功。";
-    calendarList.classList.remove("muted");
-    renderDebug(error);
-  } finally {
-    calendarSave.disabled = false;
-  }
-});
-
-calendarList.addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-calendar-delete]");
-  if (!button) return;
-  const eventDate = button.dataset.calendarDelete;
-  const response = await fetch(
-    `/api/v1/users/${consoleUserId}/calendar-overrides/${eventDate}`,
-    { method: "DELETE" },
-  );
-  if (response.ok || response.status === 404) {
-    const items = readLocalSnapshot(calendarSnapshotKey, [])
-      .filter((item) => item.date !== eventDate);
-    writeLocalSnapshot(calendarSnapshotKey, items);
-    renderCalendarOverrides(items);
-    await loadAgenda(agendaDate.value || shanghaiDateString());
-  }
-});
 
 async function checkHealth() {
   try {
@@ -3508,9 +4214,20 @@ async function initializeApp() {
   });
   const accessGranted = await initializeAccess();
   if (!accessGranted) return;
-  await loadDemos({ autoRun: true }).catch(() => {
-    demoButtons.textContent = "案例加载失败";
+  const session = configureSessionWorkspace();
+  await loadConversationThreads().catch(() => {
+    serverConversationThreads = [];
+    renderConversationHistory();
   });
+  if (requestedThreadId && serverConversationThreads.some(
+    (item) => item.id === requestedThreadId,
+  )) {
+    await openConversationThread(requestedThreadId).catch((error) => {
+      renderError(error);
+    });
+  } else {
+    restoreResultSnapshot(consoleThreadId);
+  }
   agendaDate.value = shanghaiDateString();
   scheduleCursorDate = agendaDate.value;
   weeklyStart.value = nextWeeklyMonday();
@@ -3524,13 +4241,9 @@ async function initializeApp() {
     agendaList.textContent = "个人日程暂时没有加载成功，请稍后刷新。";
     renderDebug(error);
   });
-  loadWeeklyDemos().catch((error) => {
-    weeklyDemoButtons.textContent = "复杂周场景暂时无法读取";
-    renderDebug(error);
-  });
   loadMemories().catch((error) => renderDebug(error));
+  loadHduHelpConnection().catch((error) => renderDebug(error));
   loadTimetable().catch((error) => renderDebug(error));
-  loadCalendarOverrides().catch((error) => renderDebug(error));
 }
 
 initializeApp();
